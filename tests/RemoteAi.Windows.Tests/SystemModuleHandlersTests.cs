@@ -48,7 +48,7 @@ public sealed class SystemModuleHandlersTests
             Assert.False(string.IsNullOrWhiteSpace(process.GetProperty("name").GetString()));
             Assert.False(process.TryGetProperty("commandLine", out _));
         }
-        Assert.True(processes.EnumerateArray().Any(process => process.GetProperty("id").GetInt32() > 0));
+        Assert.Contains(processes.EnumerateArray(), process => process.GetProperty("id").GetInt32() > 0);
     }
 
     [Fact]

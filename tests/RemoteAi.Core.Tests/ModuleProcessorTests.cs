@@ -126,6 +126,64 @@ public sealed class ModuleProcessorTests
         Assert.Contains("falha", result.Message);
     }
 
+    [Fact]
+    public async Task DeniesApprovalFailure()
+    {
+        var handler = new FakeHandler { RequiresApproval = true };
+        var approval = new FakeApproval { Exception = new InvalidOperationException() };
+        var processor = CreateProcessor(handler, approval, new FakeAudit());
+
+        var result = await processor.ProcessAsync(Request());
+
+        Assert.Equal(CommandStatus.Denied, result.Status);
+        Assert.Equal(0, handler.ExecutionCalls);
+    }
+
+    [Fact]
+    public async Task ReturnsFailureWhenValidationThrows()
+    {
+        var handler = new FakeHandler { ValidationException = new InvalidOperationException("validação") };
+        var processor = CreateProcessor(handler, new FakeApproval(), new FakeAudit());
+
+        var result = await processor.ProcessAsync(Request());
+
+        Assert.Equal(CommandStatus.Failed, result.Status);
+        Assert.Contains("validação", result.Message);
+        Assert.Equal(0, handler.ExecutionCalls);
+    }
+
+    [Fact]
+    public async Task DeniesDisconnectDuringApproval()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var handler = new FakeHandler { RequiresApproval = true };
+        var approval = new FakeApproval { Callback = cancellation.Cancel };
+        var audit = new FakeAudit();
+        var processor = CreateProcessor(handler, approval, audit);
+
+        var result = await processor.ProcessAsync(Request(), cancellation.Token);
+
+        Assert.Equal(CommandStatus.Denied, result.Status);
+        Assert.Equal(0, handler.ExecutionCalls);
+        Assert.Equal("Denied", Assert.Single(audit.Entries).Decision);
+    }
+
+    [Fact]
+    public async Task DoesNotExecuteWhenDisconnectFollowsApproval()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var handler = new FakeHandler { RequiresApproval = true };
+        var approval = new FakeApproval { Result = true, Callback = cancellation.Cancel };
+        var audit = new FakeAudit();
+        var processor = CreateProcessor(handler, approval, audit);
+
+        var result = await processor.ProcessAsync(Request(), cancellation.Token);
+
+        Assert.Equal(CommandStatus.Failed, result.Status);
+        Assert.Equal(0, handler.ExecutionCalls);
+        Assert.Equal("Failed", Assert.Single(audit.Entries).Decision);
+    }
+
     private static ModuleRequest Request()
     {
         return new ModuleRequest("req-1", "test_operation", Array.Empty<string>());
@@ -146,6 +204,7 @@ public sealed class ModuleProcessorTests
         public bool RequiresApproval { get; init; }
         public string AuditArgumentsJson { get; init; } = "[]";
         public object? Data { get; init; }
+        public Exception? ValidationException { get; init; }
         public Exception? ExecutionException { get; init; }
         public int ValidationCalls { get; private set; }
         public int ExecutionCalls { get; private set; }
@@ -153,6 +212,10 @@ public sealed class ModuleProcessorTests
         public Task<ModuleValidationResult> ValidateAsync(ModuleRequest request, CancellationToken cancellationToken)
         {
             ValidationCalls++;
+            if (ValidationException is not null)
+            {
+                throw ValidationException;
+            }
             var approval = RequiresApproval
                 ? new ApprovalRequest(request.RequestId, Operation, "teste", Array.Empty<string>())
                 : null;
@@ -175,11 +238,13 @@ public sealed class ModuleProcessorTests
     {
         public bool Result { get; init; }
         public Exception? Exception { get; init; }
+        public Action? Callback { get; init; }
         public int Calls { get; private set; }
 
         public Task<bool> RequestApprovalAsync(ApprovalRequest request, CancellationToken cancellationToken)
         {
             Calls++;
+            Callback?.Invoke();
             if (Exception is not null)
             {
                 throw Exception;
@@ -195,6 +260,7 @@ public sealed class ModuleProcessorTests
 
         public Task RecordAsync(AuditEntry entry, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Entries.Add(entry);
             return Task.CompletedTask;
         }

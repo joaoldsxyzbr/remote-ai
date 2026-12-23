@@ -137,6 +137,38 @@ public sealed class CommandProcessorTests
         Assert.Equal("Denied", Assert.Single(audit.Entries).Decision);
     }
 
+    [Fact]
+    public async Task DeniesDisconnectDuringApproval()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var approval = new FakeApproval { Callback = cancellation.Cancel };
+        var executor = new FakeExecutor();
+        var audit = new FakeAudit();
+        var processor = CreateProcessor(approval, executor, audit);
+
+        var result = await processor.ProcessAsync(TestData.CreateRequest(), cancellation.Token);
+
+        Assert.Equal(CommandStatus.Denied, result.Status);
+        Assert.Equal(0, executor.Calls);
+        Assert.Equal("Denied", Assert.Single(audit.Entries).Decision);
+    }
+
+    [Fact]
+    public async Task DoesNotExecuteWhenDisconnectFollowsApproval()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var approval = new FakeApproval { Result = true, Callback = cancellation.Cancel };
+        var executor = new FakeExecutor();
+        var audit = new FakeAudit();
+        var processor = CreateProcessor(approval, executor, audit);
+
+        var result = await processor.ProcessAsync(TestData.CreateRequest(), cancellation.Token);
+
+        Assert.Equal(CommandStatus.Failed, result.Status);
+        Assert.Equal(0, executor.Calls);
+        Assert.Equal("Failed", Assert.Single(audit.Entries).Decision);
+    }
+
     private static CommandProcessor CreateProcessor(FakeApproval approval, FakeExecutor executor, FakeAudit audit)
     {
         return new CommandProcessor(
@@ -151,11 +183,13 @@ public sealed class CommandProcessorTests
     {
         public bool Result { get; init; }
         public Exception? Exception { get; init; }
+        public Action? Callback { get; init; }
         public int Calls { get; private set; }
 
         public Task<bool> RequestApprovalAsync(ApprovalRequest request, CancellationToken cancellationToken)
         {
             Calls++;
+            Callback?.Invoke();
             if (Exception is not null)
             {
                 throw Exception;
@@ -193,6 +227,7 @@ public sealed class CommandProcessorTests
 
         public Task RecordAsync(AuditEntry entry, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Entries.Add(entry);
             return Task.CompletedTask;
         }

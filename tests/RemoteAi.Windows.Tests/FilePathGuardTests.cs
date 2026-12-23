@@ -99,10 +99,20 @@ public sealed class FilePathGuardTests
         using var process = Process.Start(startInfo)!;
         await process.WaitForExitAsync();
 
-        Assert.Equal(0, process.ExitCode);
-        Assert.True(FilePathGuard.IsReparsePoint(link));
-        Assert.Throws<UnauthorizedAccessException>(() =>
-            FilePathGuard.Resolve(Path.Combine(link, "segredo.txt"), new[] { root }));
-        Assert.Throws<UnauthorizedAccessException>(() => FilePathGuard.ValidateRoot(link, data));
+        try
+        {
+            Assert.Equal(0, process.ExitCode);
+            Assert.True(FilePathGuard.IsReparsePoint(link));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                FilePathGuard.Resolve(Path.Combine(link, "segredo.txt"), new[] { root }));
+            Assert.Throws<UnauthorizedAccessException>(() => FilePathGuard.ValidateRoot(link, data));
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+        }
     }
 }

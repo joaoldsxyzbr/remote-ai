@@ -133,9 +133,21 @@ internal sealed class StopProcessHandler : IModuleHandler
         }
 
         using var current = Process.GetCurrentProcess();
-        var process = Process.GetProcessById(id);
+        Process process;
         try
         {
+            process = Process.GetProcessById(id);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException("O processo não está mais disponível.", exception);
+        }
+        try
+        {
+            if (process.HasExited)
+            {
+                throw new InvalidDataException("O processo não está mais em execução.");
+            }
             if (id == current.Id || process.SessionId != current.SessionId ||
                 ProtectedNames.Contains(process.ProcessName))
             {
@@ -144,9 +156,13 @@ internal sealed class StopProcessHandler : IModuleHandler
 
             return process;
         }
-        catch
+        catch (Exception exception)
         {
             process.Dispose();
+            if (exception is InvalidOperationException)
+            {
+                throw new InvalidDataException("O processo não está mais disponível.", exception);
+            }
             throw;
         }
     }

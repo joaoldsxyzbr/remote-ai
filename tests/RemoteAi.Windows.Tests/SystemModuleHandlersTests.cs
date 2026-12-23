@@ -44,10 +44,11 @@ public sealed class SystemModuleHandlersTests
         Assert.True(processes.GetArrayLength() <= 500);
         foreach (var process in processes.EnumerateArray())
         {
-            Assert.True(process.GetProperty("id").GetInt32() > 0);
+            Assert.True(process.GetProperty("id").GetInt32() >= 0);
             Assert.False(string.IsNullOrWhiteSpace(process.GetProperty("name").GetString()));
             Assert.False(process.TryGetProperty("commandLine", out _));
         }
+        Assert.True(processes.EnumerateArray().Any(process => process.GetProperty("id").GetInt32() > 0));
     }
 
     [Fact]
@@ -75,6 +76,27 @@ public sealed class SystemModuleHandlersTests
                 process.Dispose();
             }
         }
+    }
+
+    [Fact]
+    public async Task StopProcessHandlesProcessThatAlreadyExited()
+    {
+        var startInfo = new ProcessStartInfo("cmd.exe")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false
+        };
+        startInfo.ArgumentList.Add("/d");
+        startInfo.ArgumentList.Add("/c");
+        startInfo.ArgumentList.Add("exit");
+        startInfo.ArgumentList.Add("0");
+        using var process = Process.Start(startInfo)!;
+        await process.WaitForExitAsync();
+        var handler = new StopProcessHandler();
+        var request = Request(process.Id.ToString());
+
+        Assert.False((await handler.ValidateAsync(request, CancellationToken.None)).Success);
+        await Assert.ThrowsAsync<InvalidDataException>(() => handler.ExecuteAsync(request, CancellationToken.None));
     }
 
     [Fact]

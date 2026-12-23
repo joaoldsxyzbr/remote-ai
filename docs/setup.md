@@ -143,4 +143,8 @@ npm run test:real-agent
 
 Essa suíte também usa somente `127.0.0.1`, portas livres e tokens aleatórios. Ela cria um processo harness com `--sleep` e o encerra pelo PID identificado; sem a variável de ambiente, o script fica pulado. O harness não faz parte do pacote de produção.
 
+## Atualizar dependências
+
+Depois de alterar versões no `package.json` ou nos arquivos `.csproj`, atualize os lockfiles com npm 12.2.3 e com restore sem locked mode. Para o grafo específico de publish, use o mesmo comando de publicação trocando `-p:RestoreLockedMode=true` por `-p:RestoreForceEvaluate=true`. Revise todos os `packages.lock.json` e `packages.publish.lock.json`, rode as auditorias e só então volte ao CI com locked mode. Uma divergência de lockfile deve bloquear a entrega, nunca ser contornada com `--force-evaluate` no CI.
+
 Para validar o produto completo, siga o [Roteiro de aceite](acceptance.md).

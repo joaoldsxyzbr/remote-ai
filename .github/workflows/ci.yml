@@ -38,14 +38,6 @@ jobs:
       - run: dotnet restore remote-ai.sln --locked-mode
       - run: dotnet build remote-ai.sln --configuration Release --no-restore
       - run: dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release --no-restore
-      - name: Gerar lockfiles de publicação para revisão
-        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:InformationalVersion="0.2.0+$env:GITHUB_SHA" -p:NuGetLockFilePath=packages.publish.lock.json --output artifacts/win-x64
-      - name: Publicar lockfiles de publicação
-        uses: actions/upload-artifact@v4
-        with:
-          name: nuget-publish-lockfiles
-          path: src/*/packages.publish.lock.json
-          if-no-files-found: error
       - name: Publicar pacote Windows
         run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:InformationalVersion="0.2.0+$env:GITHUB_SHA" -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=true --output artifacts/win-x64
       - name: Inspecionar arquivos do pacote

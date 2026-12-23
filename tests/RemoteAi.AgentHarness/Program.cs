@@ -7,6 +7,12 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--sleep")
+        {
+            await Task.Delay(TimeSpan.FromSeconds(60));
+            return 0;
+        }
+
         try
         {
             var options = HarnessOptions.Parse(args);
@@ -20,10 +26,10 @@ internal static class Program
             var catalog = new AppCatalog(new[]
             {
                 new AppDefinition(
-                    "notepad",
-                    "Bloco de Notas",
+                    "harness",
+                    "Remote AI Agent Harness",
                     options.ExecutablePath,
-                    new IReadOnlyList<string>[] { Array.Empty<string>() },
+                    new IReadOnlyList<string>[] { new[] { "--sleep" } },
                     true,
                     true)
             });

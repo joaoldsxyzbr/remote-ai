@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,7 +19,8 @@ const enabled = process.platform === "win32" && Boolean(harnessPath);
 const deviceId = `pc-real-${randomUUID().slice(0, 8)}`;
 const mcpToken = randomBytes(32).toString("hex");
 const deviceToken = randomBytes(32).toString("hex");
-const executableName = `aa${randomBytes(4).toString("hex")}`;
+const executableName = harnessPath ? path.basename(harnessPath, ".exe") : "RemoteAi.AgentHarness";
+const baselineProcessIds = new Set();
 const hash = value => createHash("sha256").update(value).digest("hex");
 let temporaryDirectory;
 let dataDirectory;
@@ -45,11 +46,7 @@ describe("Remote AI agente Windows real E2E", {
     rootDirectory = path.join(temporaryDirectory, "root");
     mkdirSync(dataDirectory);
     mkdirSync(rootDirectory);
-    executablePath = path.join(dataDirectory, `${executableName}.exe`);
-    copyFileSync(
-      path.join(process.env.WINDIR ?? "C:\\Windows", "System32", "notepad.exe"),
-      executablePath
-    );
+    executablePath = harnessPath;
     port = await freePort();
     baseUrl = `http://127.0.0.1:${port}`;
     writeDevVars();
@@ -83,9 +80,12 @@ describe("Remote AI agente Windows real E2E", {
     const presence = await callTool("list_allowed_apps");
     assert.equal(presence.isError, false);
     assert.equal(presence.payload.online, true);
-    assert.equal(presence.payload.apps[0].id, "notepad");
+    assert.equal(presence.payload.apps[0].id, "harness");
     assert.ok(presence.payload.operations.includes("read_file"));
-    assert.equal(presence.payload.fileRoots[0].toLowerCase(), rootDirectory.toLowerCase());
+    assert.equal(
+      realpathSync.native(presence.payload.fileRoots[0]).toLowerCase(),
+      realpathSync.native(rootDirectory).toLowerCase()
+    );
 
     const system = await callOperation("get_system_info");
     assert.equal(system.payload.status, "succeeded");
@@ -154,24 +154,35 @@ describe("Remote AI agente Windows real E2E", {
   });
 
   it("abre e encerra somente o processo único criado pelo teste", async () => {
+    const baseline = await callOperation("list_processes");
+    assert.equal(baseline.payload.status, "succeeded", JSON.stringify(baseline.payload));
+    for (const process of baseline.payload.result.processes) {
+      if (process.name.toLowerCase() === executableName.toLowerCase()) {
+        baselineProcessIds.add(process.id);
+      }
+    }
+
     const openId = randomUUID();
-    const opened = await callTool("open_app", { appId: "notepad", arguments: [], requestId: openId });
+    const opened = await callTool("open_app", {
+      appId: "harness",
+      arguments: ["--sleep"],
+      requestId: openId
+    });
     assert.equal(opened.payload.status, "pending");
     await waitForStatus(openId, "succeeded");
 
     let processId;
-    const deadline = Date.now() + 20000;
-    while (Date.now() < deadline && !processId) {
+    let latestProcesses;
+    for (let attempt = 0; attempt < 5 && !processId; attempt++) {
       const processes = await callOperation("list_processes");
-      assert.equal(processes.payload.status, "succeeded");
-      processId = processes.payload.result.processes.find(process =>
-        process.name.toLowerCase() === executableName.toLowerCase()
-      )?.id;
+      latestProcesses = processes.payload;
+      assert.equal(processes.payload.status, "succeeded", JSON.stringify(processes.payload));
+      processId = processes.payload.result.processes.find(isTestProcess)?.id;
       if (!processId) {
-        await delay(100);
+        await delay(250);
       }
     }
-    assert.ok(processId, "O processo único não apareceu na listagem real");
+    assert.ok(processId, `O processo único não apareceu: ${JSON.stringify(latestProcesses)}`);
     openedProcessId = processId;
 
     const stopId = randomUUID();
@@ -188,7 +199,7 @@ describe("Remote AI agente Windows real E2E", {
     await startHarness();
     await waitForPresence(true);
     const system = await callOperation("get_system_info");
-    assert.equal(system.payload.status, "succeeded");
+    assert.equal(system.payload.status, "succeeded", JSON.stringify(system.payload));
   });
 });
 
@@ -240,15 +251,19 @@ async function stopHarness() {
   }
 }
 
+function isTestProcess(process) {
+  return process.name.toLowerCase() === executableName.toLowerCase() &&
+    !baselineProcessIds.has(process.id) &&
+    process.id !== harnessProcess?.pid;
+}
+
 async function cleanupOpenedProcess() {
   let processId = openedProcessId;
   openedProcessId = undefined;
   if (!processId && client && harnessProcess) {
     try {
       const processes = await callOperation("list_processes");
-      processId = processes.payload.result?.processes?.find(process =>
-        process.name.toLowerCase() === executableName.toLowerCase()
-      )?.id;
+      processId = processes.payload.result?.processes?.find(isTestProcess)?.id;
     } catch {
     }
   }
@@ -274,7 +289,7 @@ async function waitForCapabilities() {
   await waitFor(async () => {
     const presence = await callTool("list_allowed_apps");
     return presence.payload.online === true &&
-      presence.payload.apps?.some(app => app.id === "notepad") &&
+      presence.payload.apps?.some(app => app.id === "harness") &&
       presence.payload.operations?.includes("read_file") &&
       presence.payload.fileRoots?.length === 1;
   }, "Capacidades do agente real", 20000);
@@ -295,6 +310,9 @@ async function waitForStatus(requestId, expected) {
     latest = response.payload;
     if (latest.status === expected) {
       return latest;
+    }
+    if (["succeeded", "denied", "failed"].includes(latest.status)) {
+      assert.fail(`Status esperado ${expected}; recebido: ${JSON.stringify(latest)}`);
     }
     await delay(100);
   }

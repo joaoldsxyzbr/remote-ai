@@ -1,0 +1,29 @@
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suop
+
+# Node.js
+node_modules/
+dist/
+coverage/
+
+# Cloudflare
+.wrangler/
+.dev.vars
+.dev.vars.*
+wrangler.toml
+
+# Logs e dados locais
+*.log
+*.db
+*.db-shm
+*.db-wal
+
+# Sistemas
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

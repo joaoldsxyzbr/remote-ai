@@ -2,16 +2,21 @@ import { DurableObject } from "cloudflare:workers";
 import { isValidDeviceId } from "./auth";
 import {
   isRateLimited,
-  isValidAppId,
   isValidArguments,
+  isValidFileRoots,
+  isValidOperation,
+  isValidOperations,
   isValidRequestId,
   isValidStatus,
+  maxTransportBytes,
   parseAppSummaries
 } from "./protocol";
+import { deleteChunks, readChunks, writeChunks } from "./storage";
 import type { AppSummary, Env, StoredCommand } from "./types";
 
 const requestTtlMs = 86400000;
 const onlineTimeoutMs = 45000;
+const encoder = new TextEncoder();
 
 export class DeviceDurableObject extends DurableObject<Env> {
   private readonly sockets = new Set<WebSocket>();
@@ -31,7 +36,9 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (url.pathname === "/apps") {
       return Response.json({
         online: await this.isOnline(Date.now()),
-        apps: await this.ctx.storage.get<AppSummary[]>("apps") ?? []
+        apps: await this.ctx.storage.get<AppSummary[]>("apps") ?? [],
+        operations: await this.ctx.storage.get<string[]>("operations") ?? [],
+        fileRoots: await this.ctx.storage.get<string[]>("fileRoots") ?? []
       });
     }
     if (url.pathname === "/commands") {
@@ -58,7 +65,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
       const text = typeof message === "string" ? message : new TextDecoder().decode(message);
-      if (text.length > 65536) {
+      if (encoder.encode(text).length > maxTransportBytes) {
         socket.close(1009, "Mensagem acima do limite");
         return;
       }
@@ -94,11 +101,15 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return;
     }
     const apps = parseAppSummaries(payload.apps);
-    if (!apps) {
-      throw new Error("Allowlist inválida");
+    const operations = payload.operations === undefined ? [] : payload.operations;
+    const fileRoots = payload.fileRoots === undefined ? [] : payload.fileRoots;
+    if (!apps || !isValidOperations(operations) || !isValidFileRoots(fileRoots)) {
+      throw new Error("Capacidades inválidas");
     }
     await this.ctx.storage.put("deviceId", payload.deviceId);
     await this.ctx.storage.put("apps", apps);
+    await this.ctx.storage.put("operations", operations);
+    await this.ctx.storage.put("fileRoots", fileRoots);
   }
 
   private async handleResult(payload: Record<string, unknown>): Promise<void> {
@@ -106,18 +117,21 @@ export class DeviceDurableObject extends DurableObject<Env> {
         typeof payload.message !== "string" || payload.message.length > 2000) {
       throw new Error("Resultado inválido");
     }
+    const dataJson = JSON.stringify(payload.data);
+    if (dataJson && encoder.encode(dataJson).length > maxTransportBytes) {
+      throw new Error("Resultado acima do limite");
+    }
     const key = requestKey(payload.requestId);
     const stored = await this.ctx.storage.get<StoredCommand>(key);
     if (!stored || stored.status !== "pending") {
       return;
     }
-    const updated: StoredCommand = {
+    await this.writeResult(key, {
       ...stored,
       status: payload.status,
       message: payload.message,
       updatedAt: Date.now()
-    };
-    await this.ctx.storage.put(key, updated);
+    }, payload.data);
   }
 
   private async openCommand(request: Request): Promise<Response> {
@@ -125,7 +139,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return Response.json({ error: "Método não permitido" }, { status: 405 });
     }
     const text = await request.text();
-    if (text.length > 16384) {
+    if (encoder.encode(text).length > maxTransportBytes) {
       return Response.json({ error: "Requisição acima do limite" }, { status: 413 });
     }
     let payload: Record<string, unknown>;
@@ -134,18 +148,18 @@ export class DeviceDurableObject extends DurableObject<Env> {
     } catch {
       return Response.json({ error: "JSON inválido" }, { status: 400 });
     }
-    if (!isValidRequestId(payload.requestId) || !isValidAppId(payload.appId) || !isValidArguments(payload.arguments)) {
+    if (!isValidRequestId(payload.requestId) || !isValidOperation(payload.appId) || !isValidArguments(payload.arguments)) {
       return Response.json({ error: "Comando inválido" }, { status: 400 });
     }
 
     const now = Date.now();
     const key = requestKey(payload.requestId);
-    const existing = await this.ctx.storage.get<StoredCommand>(key);
+    const existing = await this.readCommand(key);
     if (existing && now - existing.updatedAt < requestTtlMs) {
       return Response.json(existing, { status: existing.status === "pending" ? 202 : 200 });
     }
     if (existing) {
-      await this.ctx.storage.delete(key);
+      await this.deleteCommand(key);
     }
 
     const timestamps = (await this.ctx.storage.get<number[]>("rateLimit") ?? [])
@@ -168,7 +182,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
       createdAt: now,
       updatedAt: now
     };
-    await this.ctx.storage.put(key, stored);
+    await this.writeCommand(key, stored);
     const command = JSON.stringify({
       type: "command",
       requestId: stored.requestId,
@@ -187,7 +201,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
     }
 
     const failed: StoredCommand = { ...stored, status: "failed", message: "PC offline.", updatedAt: Date.now() };
-    await this.ctx.storage.put(key, failed);
+    await this.writeCommand(key, failed);
     return Response.json(failed, { status: 503 });
   }
 
@@ -196,15 +210,66 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return Response.json({ error: "Requisição inválida" }, { status: 400 });
     }
     const key = requestKey(requestId);
-    const stored = await this.ctx.storage.get<StoredCommand>(key);
+    const stored = await this.readCommand(key);
     if (!stored) {
       return Response.json({ error: "Requisição não encontrada" }, { status: 404 });
     }
     if (Date.now() - stored.updatedAt >= requestTtlMs) {
-      await this.ctx.storage.delete(key);
+      await this.deleteCommand(key);
       return Response.json({ error: "Requisição expirada" }, { status: 404 });
     }
     return Response.json(stored);
+  }
+
+  private async writeCommand(key: string, command: StoredCommand): Promise<void> {
+    await this.deleteCommand(key);
+    const argumentsJson = JSON.stringify(command.arguments);
+    if (argumentsJson.length > 16000) {
+      const metadata: StoredCommand = { ...command, arguments: [], argumentsChunkCount: 0, resultChunkCount: 0 };
+      metadata.argumentsChunkCount = await writeChunks(this.ctx.storage, `${key}:args`, argumentsJson);
+      await this.ctx.storage.put(key, metadata);
+      return;
+    }
+    await this.ctx.storage.put(key, { ...command, argumentsChunkCount: 0, resultChunkCount: 0 });
+  }
+
+  private async readCommand(key: string): Promise<StoredCommand | null> {
+    const stored = await this.ctx.storage.get<StoredCommand>(key);
+    if (!stored) {
+      return null;
+    }
+    if (stored.argumentsChunkCount) {
+      stored.arguments = JSON.parse(await readChunks(this.ctx.storage, `${key}:args`, stored.argumentsChunkCount));
+    }
+    if (stored.resultChunkCount) {
+      stored.result = JSON.parse(await readChunks(this.ctx.storage, `${key}:result`, stored.resultChunkCount));
+    }
+    return stored;
+  }
+
+  private async writeResult(key: string, command: StoredCommand, data: unknown): Promise<void> {
+    await deleteChunks(this.ctx.storage, `${key}:result`, command.resultChunkCount);
+    if (data === undefined) {
+      await this.ctx.storage.put(key, { ...command, result: null, resultChunkCount: 0 });
+      return;
+    }
+    const dataJson = JSON.stringify(data);
+    if (dataJson.length > 16000) {
+      const metadata: StoredCommand = { ...command, result: null, resultChunkCount: 0 };
+      metadata.resultChunkCount = await writeChunks(this.ctx.storage, `${key}:result`, dataJson);
+      await this.ctx.storage.put(key, metadata);
+      return;
+    }
+    await this.ctx.storage.put(key, { ...command, result: data, resultChunkCount: 0 });
+  }
+
+  private async deleteCommand(key: string): Promise<void> {
+    const stored = await this.ctx.storage.get<StoredCommand>(key);
+    if (stored) {
+      await deleteChunks(this.ctx.storage, `${key}:args`, stored.argumentsChunkCount);
+      await deleteChunks(this.ctx.storage, `${key}:result`, stored.resultChunkCount);
+    }
+    await this.ctx.storage.delete(key);
   }
 
   private async isOnline(now: number): Promise<boolean> {

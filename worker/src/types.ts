@@ -24,4 +24,7 @@ export interface StoredCommand {
   message: string;
   createdAt: number;
   updatedAt: number;
+  argumentsChunkCount?: number;
+  result?: unknown;
+  resultChunkCount?: number;
 }

@@ -22,6 +22,7 @@ internal static class Program
             }
 
             var catalog = new AppCatalog(AllowlistLoader.Load(allowlistPath));
+            var rootStore = new FileRootStore(dataDirectory);
             audit = new SqliteAuditLog($"Data Source={Path.Combine(dataDirectory, "audit.db")}");
             audit.InitializeAsync().GetAwaiter().GetResult();
             var credentialStore = new DpapiCredentialStore(dataDirectory);
@@ -40,13 +41,28 @@ internal static class Program
 
             using var invoker = new Control();
             _ = invoker.Handle;
+            var approval = new WindowsApprovalService(invoker);
             var processor = new CommandProcessor(
                 new CommandValidator(catalog),
-                new WindowsApprovalService(invoker),
+                approval,
                 new WindowsAppExecutor(),
                 audit,
                 TimeSpan.FromSeconds(65));
-            RemoteAiAgent CreateAgent(AgentCredential current) => new(current, catalog, processor);
+            var modules = new ModuleProcessor(
+                new IModuleHandler[]
+                {
+                    new GetSystemInfoHandler(),
+                    new ListProcessesHandler(),
+                    new StopProcessHandler(),
+                    new ListDirectoryHandler(rootStore),
+                    new ReadFileHandler(rootStore),
+                    new WriteFileHandler(rootStore),
+                    new DeleteFileHandler(rootStore)
+                },
+                approval,
+                audit,
+                TimeSpan.FromSeconds(65));
+            RemoteAiAgent CreateAgent(AgentCredential current) => new(current, catalog, processor, modules, rootStore);
             var agent = CreateAgent(credential);
             using var tray = new RemoteAiTrayContext(
                 agent,
@@ -55,6 +71,7 @@ internal static class Program
                 credential,
                 invoker,
                 catalog,
+                rootStore,
                 dataDirectory);
             Application.Run(tray);
         }

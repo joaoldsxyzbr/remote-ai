@@ -8,6 +8,7 @@ namespace RemoteAi.Windows;
 
 internal sealed class RemoteAiAgent : IDisposable
 {
+    private const int MaxMessageBytes = 6 * 1048576 + 65536;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -17,15 +18,24 @@ internal sealed class RemoteAiAgent : IDisposable
     private readonly AgentCredential _credential;
     private readonly AppCatalog _catalog;
     private readonly CommandProcessor _processor;
+    private readonly ModuleProcessor? _modules;
+    private readonly FileRootStore? _rootStore;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private Task? _runTask;
 
-    public RemoteAiAgent(AgentCredential credential, AppCatalog catalog, CommandProcessor processor)
+    public RemoteAiAgent(
+        AgentCredential credential,
+        AppCatalog catalog,
+        CommandProcessor processor,
+        ModuleProcessor? modules = null,
+        FileRootStore? rootStore = null)
     {
         _credential = credential;
         _catalog = catalog;
         _processor = processor;
+        _modules = modules;
+        _rootStore = rootStore;
     }
 
     public event Action<string>? StatusChanged;
@@ -50,7 +60,15 @@ internal sealed class RemoteAiAgent : IDisposable
                 using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 await SendAsync(
                     socket,
-                    new HelloPayload("hello", _credential.DeviceId, _catalog.ListEnabled()),
+                    new HelloPayload(
+                        "hello",
+                        _credential.DeviceId,
+                        _catalog.ListEnabled(),
+                        new[] { "open_app" }
+                            .Concat(_modules?.Operations ?? [])
+                            .OrderBy(operation => operation, StringComparer.Ordinal)
+                            .ToArray(),
+                        _rootStore?.Roots ?? []),
                     connectionCancellation.Token);
                 StatusChanged?.Invoke("Conectado");
                 var heartbeat = HeartbeatLoopAsync(socket, connectionCancellation.Token);
@@ -115,7 +133,7 @@ internal sealed class RemoteAiAgent : IDisposable
             }
 
             message.Write(buffer, 0, received.Count);
-            if (message.Length > 65536)
+            if (message.Length > MaxMessageBytes)
             {
                 throw new InvalidDataException("Mensagem acima do limite permitido.");
             }
@@ -151,6 +169,23 @@ internal sealed class RemoteAiAgent : IDisposable
         if (payload.Arguments is null)
         {
             throw new InvalidDataException("Argumentos nulos.");
+        }
+
+        if (_modules is not null && _modules.CanHandle(payload.AppId))
+        {
+            var moduleResult = await _modules.ProcessAsync(
+                new ModuleRequest(payload.RequestId, payload.AppId, payload.Arguments),
+                cancellationToken);
+            await SendAsync(
+                socket,
+                new ResultPayload(
+                    "commandResult",
+                    moduleResult.RequestId,
+                    moduleResult.Status.ToString().ToLowerInvariant(),
+                    moduleResult.Message,
+                    moduleResult.Data),
+                cancellationToken);
+            return;
         }
 
         var result = await _processor.ProcessAsync(
@@ -207,7 +242,12 @@ internal sealed class RemoteAiAgent : IDisposable
         _cancellation.Dispose();
     }
 
-    private sealed record HelloPayload(string Type, string DeviceId, IReadOnlyList<AppSummary> Apps);
+    private sealed record HelloPayload(
+        string Type,
+        string DeviceId,
+        IReadOnlyList<AppSummary> Apps,
+        IReadOnlyList<string> Operations,
+        IReadOnlyList<string> FileRoots);
     private sealed record CommandPayload(string RequestId, string AppId, IReadOnlyList<string> Arguments);
-    private sealed record ResultPayload(string Type, string RequestId, string Status, string Message);
+    private sealed record ResultPayload(string Type, string RequestId, string Status, string Message, object? Data = null);
 }

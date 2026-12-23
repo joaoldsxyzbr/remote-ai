@@ -59,7 +59,11 @@ public sealed class CommandProcessor
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(_approvalTimeout);
                 approved = await _approval.RequestApprovalAsync(
-                    new ApprovalRequest(request.RequestId, app.Id, app.Name, app.ExecutablePath, request.Arguments),
+                    new ApprovalRequest(
+                        request.RequestId,
+                        "Abrir aplicativo",
+                        app.Name,
+                        new[] { app.ExecutablePath }.Concat(request.Arguments).ToArray()),
                     timeout.Token);
             }
             catch (OperationCanceledException)

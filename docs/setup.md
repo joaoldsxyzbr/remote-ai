@@ -71,15 +71,34 @@ Extraia o ZIP e execute `RemoteAi.Windows.exe`. Preencha na primeira execução:
 
 O aplicativo cria `%LOCALAPPDATA%\RemoteAi\apps.json` com o Bloco de Notas allowlistado e aprovação obrigatória. A credencial fica em `agent-credential.json`, com o token protegido por DPAPI.
 
+As operações de arquivo começam bloqueadas. Abra **Status → Gerenciar pastas** para adicionar pastas específicas de teste em `files.json`; o limite é de 20 roots. Cada alteração reconecta o agente para atualizar as capacidades anunciadas ao Worker. Não libere a raiz da unidade, pastas do Windows, `Program Files`, `ProgramData`, a pasta de dados do Remote AI, UNC ou reparse points.
+
 ## 5. Configurar o Vibe Work
 
 Adicione um Custom MCP Connector com:
 
 - URL: `https://<worker>.<conta>.workers.dev/mcp`.
 - Autenticação: HTTP Bearer Token com o token MCP.
-- Permissões: aprovação manual para `open_app`.
+- Aprovação manual no connector para `open_app`, `stop_process`, `read_file`, `write_file` e `delete_file`.
 
-## Allowlist
+A aprovação do connector não substitui a aprovação local do Windows para essas cinco ações.
+
+## Ferramentas
+
+- `list_allowed_apps`: presença, aplicativos, operações e roots anunciadas pelo PC.
+- `open_app`: abre um aplicativo allowlistado após as validações e a aprovação aplicáveis.
+- `get_system_info`: consulta SO, CPU, memória e interfaces de rede.
+- `list_processes`: lista ID, nome e sessão, sem linha de comando.
+- `stop_process`: encerra somente um processo não protegido da sessão atual, com aprovação local.
+- `list_directory`: lista até 200 entradas não sensíveis de um diretório permitido e informa truncamento.
+- `read_file`: lê UTF-8 de até 1 MiB, com aprovação local.
+- `write_file`: cria ou substitui UTF-8 de até 1 MiB, com aprovação local.
+- `delete_file`: exclui somente um arquivo, nunca um diretório recursivo, com aprovação local.
+- `get_request_status`: consulta `pending`, `succeeded`, `denied` ou `failed` e o resultado disponível.
+
+Consultas somente leitura aguardam o resultado por até 2 segundos no Worker. Ações que exigem aprovação retornam `pending`; use `get_request_status` com o `requestId` para acompanhar.
+
+## Allowlist de aplicativos
 
 Cada entrada possui `id`, `name`, `executablePath`, `allowedArgumentSets`, `requiresApproval` e `enabled`. O caminho deve ser completo, em unidade local e terminar em `.exe`. Argumentos são comparações exatas; `[[]]` permite somente a chamada sem argumentos.
 
@@ -97,6 +116,6 @@ npm run test:e2e
 npm run build
 ```
 
-O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência e limite de comandos. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
+O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, dez ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência, limite de comandos, fragmentação Unicode e arquivos de exatamente 1 MiB. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
 
 Para validar o produto completo, siga o [Roteiro de aceite](acceptance.md).

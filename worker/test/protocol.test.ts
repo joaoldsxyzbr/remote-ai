@@ -3,6 +3,8 @@ import {
   isRateLimited,
   isValidAppId,
   isValidArguments,
+  isValidFileRoots,
+  isValidOperations,
   isValidRequestId,
   isValidStatus,
   parseAppSummaries,
@@ -30,8 +32,20 @@ describe("protocolo", () => {
   it("valida argumentos e limites", () => {
     expect(isValidArguments([])).toBe(true);
     expect(isValidArguments(["arquivo.txt"])).toBe(true);
+    expect(isValidArguments(["a".repeat(1048576)])).toBe(true);
+    expect(isValidArguments(["a".repeat(1048577)])).toBe(false);
     expect(isValidArguments(["a\0b"])).toBe(false);
     expect(isValidArguments(Array.from({ length: 33 }, () => "x"))).toBe(false);
+  });
+
+  it("valida operações e pastas anunciadas pelo agente", () => {
+    expect(isValidOperations(["open_app", "read_file", "stop_process"])).toBe(true);
+    expect(isValidOperations(["../cmd"])).toBe(false);
+    expect(isValidOperations(Array.from({ length: 51 }, () => "read_file"))).toBe(false);
+    expect(isValidFileRoots(["C:\\Trabalho", "/tmp/remote-ai-teste"])).toBe(true);
+    expect(isValidFileRoots([""])).toBe(false);
+    expect(isValidFileRoots(["C:\\a\0b"])).toBe(false);
+    expect(isValidFileRoots(Array.from({ length: 21 }, () => "C:\\dados"))).toBe(false);
   });
 
   it("valida status do comando", () => {

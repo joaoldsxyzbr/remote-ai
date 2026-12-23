@@ -7,9 +7,9 @@
     <Nullable>enable</Nullable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Remote AI</Product>
-    <Description>Controle de aplicativos Windows via MCP com aprovação local.</Description>
+    <Description>Controle allowlistado de aplicativos, sistema e arquivos Windows via MCP com aprovação local.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RemoteAi.Core/RemoteAi.Core.csproj" />

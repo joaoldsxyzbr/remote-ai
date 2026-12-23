@@ -4,33 +4,58 @@
 
 O endpoint do Worker é público e precisa ser tratado como hostil. O repositório também é público: nenhum token, hash de token, caminho pessoal, identificador de dispositivo ou log de uso deve ser commitado.
 
-O Worker é uma ponte confiável para o protocolo e visualiza comandos e parâmetros. Ele não recebe permissão para executar processos. Uma futura criptografia de ponta a ponta exigiria uma revisão de arquitetura e compatibilidade com o cliente MCP.
+O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadados e o conteúdo de arquivos liberados para leitura ou escrita. Ele não recebe permissão para executar processos diretamente. Não há criptografia de ponta a ponta; uma futura implementação exigiria revisão de arquitetura e compatibilidade com o cliente MCP.
 
-## Controles
+## Controles de conexão e autenticação
 
 - O PC não abre portas de entrada; somente conecta em `wss://`.
 - O token do Vibe Work e o token de cada PC são diferentes.
 - O Worker armazena somente hashes SHA-256 dos tokens em segredos da Cloudflare.
-- O token do PC é cifrado com DPAPI no perfil do usuário Windows.
+- O token do PC é cifrado com DPAPI `CurrentUser` no perfil do usuário Windows.
 - Tokens são enviados em headers, nunca na URL.
-- A allowlist é validada no Windows e não aceita um executável fornecido pela IA.
-- Argumentos precisam corresponder exatamente a um conjunto allowlistado.
+- A presença exige WebSocket e heartbeat nos últimos 45 segundos.
+- IDs de requisição impedem execução duplicada; estados expiram após 24 horas.
+- O limite é de 30 novos comandos por minuto por dispositivo.
+
+## Controles de execução
+
+- A allowlist de aplicativos é validada no Windows e não aceita um executável fornecido pela IA.
+- Argumentos de aplicativos precisam corresponder exatamente a um conjunto allowlistado.
 - `ProcessStartInfo.ArgumentList` é usado, sem montar uma linha de comando para o shell.
 - Nenhum processo é iniciado com elevação de administrador.
-- A aprovação expira em 60 segundos; timeout, erro ou desconexão negam a ação.
-- IDs de requisição impedem execução duplicada.
-- O corpo MCP é limitado a 32 KiB e comandos a 30 por minuto por dispositivo.
-- A auditoria fica somente no PC, em `%LOCALAPPDATA%\RemoteAi\audit.db`.
+- `open_app`, `stop_process`, `read_file`, `write_file` e `delete_file` sempre exigem aprovação local.
+- A aprovação expira em 60 segundos; timeout, erro ou desconexão negam a ação. O processamento aguarda até 65 segundos.
+- `get_system_info`, `list_processes` e `list_directory` são somente leitura e não expõem credenciais nem linhas de comando.
+
+## Pastas e arquivos
+
+- As roots começam vazias e somente são alteradas pela interface local; o máximo é 20.
+- Não são aceitas roots de unidade, UNC, Windows, `Program Files`, `ProgramData`, pasta de dados do Remote AI ou reparse points.
+- Todo caminho é normalizado e precisa permanecer dentro de uma root permitida. Traversal, alternate data streams e reparse points são bloqueados.
+- A validação ocorre antes da aprovação e novamente durante a execução.
+- São bloqueados segmentos `.git` e `.ssh`; nomes `.env`, `.env.*`, `id_rsa`, `id_dsa`, `id_ed25519`, `agent-credential.json`, `audit.db`, `apps.json`, `files.json`, `ntuser.dat` e `sam`; e extensões `.pem`, `.key`, `.pfx`, `.p12`, `.kdbx` e `.keystore`.
+- A listagem omite entradas sensíveis e reparse points, retorna no máximo 200 itens e informa truncamento.
+- Leitura e escrita aceitam somente UTF-8 válido e até 1 MiB por arquivo. A leitura efetiva também impõe o limite para evitar crescimento entre validação e execução.
+- A exclusão atinge somente um arquivo; não existe exclusão recursiva de diretórios.
+- A auditoria contém operação, caminho, decisão e mensagem, nunca o conteúdo dos arquivos.
+
+## Limites de transporte e armazenamento
+
+- Cada arquivo é limitado a 1 MiB; o corpo MCP e cada mensagem WebSocket são limitados a 6.356.992 bytes (6 MiB + 64 KiB), incluindo metadados e o pior escapamento JSON previsto.
+- O teto interno fica abaixo do [limite de 32 MiB documentado pela Cloudflare](https://developers.cloudflare.com/durable-objects/platform/limits/) para mensagens WebSocket recebidas.
+- Valores grandes no Durable Object são divididos em blocos de 16.000 caracteres UTF-16, sem separar pares surrogate, com no máximo 1.024 blocos.
+- O limite por arquivo é aplicado no Windows; aceitar uma requisição no Worker não contorna as roots nem as validações locais.
 
 ## Operação segura
 
-- Comece com o Bloco de Notas e aprovação obrigatória.
+- Comece com o Bloco de Notas, roots vazias e aprovação obrigatória.
+- Libere somente uma pasta específica de teste, nunca sua pasta pessoal inteira ou uma pasta corporativa sem autorização.
 - Não marque aplicativos como automáticos sem entender seus efeitos colaterais.
 - Revogue tokens ao rotacionar os segredos da Cloudflare e o arquivo local de credencial.
 - Não use o PC corporativo sem autorização expressa da organização.
 - Mantenha Worker, agente e dependências atualizados.
 - Investigue comandos inesperados no log local e desative o agente ao sair.
 
-## Limites da v1
+## Limites da versão 0.2.0
 
-Não há shell arbitrário, leitura geral de arquivos, captura de tela, mouse/teclado, encerramento de processos ou execução elevada. O Worker não é um cofre de ponta a ponta e precisa ser monitorado como parte da superfície de ataque.
+Não há shell arbitrário, acesso a arquivos fora das roots liberadas, captura de tela, clipboard, mouse/teclado ou execução elevada. O encerramento de processos é restrito à sessão atual, exclui o próprio Remote AI e nomes críticos do Windows e nunca encerra a árvore de processos. O Worker precisa ser monitorado como parte da superfície de ataque e vê o conteúdo dos arquivos envolvidos nas operações liberadas.

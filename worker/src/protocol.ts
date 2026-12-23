@@ -1,5 +1,8 @@
 import type { AppSummary, CommandStatus } from "./types";
 
+export const maxFileBytes = 1048576;
+export const maxTransportBytes = 6 * maxFileBytes + 65536;
+
 export function isValidRequestId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9-]{1,128}$/.test(value);
 }
@@ -10,7 +13,7 @@ export function isValidAppId(value: unknown): value is string {
 
 export function isValidArguments(value: unknown): value is string[] {
   return Array.isArray(value) && value.length <= 32 && value.every(argument =>
-    typeof argument === "string" && argument.length <= 1024 && !argument.includes("\0")
+    typeof argument === "string" && argument.length <= maxFileBytes && !argument.includes("\0")
   );
 }
 
@@ -36,6 +39,20 @@ export function parseAppSummaries(value: unknown): AppSummary[] | null {
     apps.push({ id: candidate.id, name: candidate.name, requiresApproval: candidate.requiresApproval });
   }
   return apps;
+}
+
+export function isValidOperation(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_]{0,63}$/.test(value);
+}
+
+export function isValidOperations(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 50 && value.every(isValidOperation);
+}
+
+export function isValidFileRoots(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 20 && value.every(root =>
+    typeof root === "string" && root.length > 0 && root.length <= 1024 && !root.includes("\0")
+  );
 }
 
 export function isRateLimited(timestamps: number[], now: number, limit = 30, windowMs = 60000): boolean {

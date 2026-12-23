@@ -85,12 +85,12 @@ internal sealed class ApprovalForm : Form
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         }
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.Controls.Add(CreateLabel("Aplicativo"), 0, 0);
-        layout.Controls.Add(CreateValue(request.AppName), 1, 0);
-        layout.Controls.Add(CreateLabel("Caminho"), 0, 1);
-        layout.Controls.Add(CreateValue(request.ExecutablePath), 1, 1);
-        layout.Controls.Add(CreateLabel("Argumentos"), 0, 2);
-        layout.Controls.Add(CreateValue(request.Arguments.Count == 0 ? "(nenhum)" : string.Join(" ", request.Arguments)), 1, 2);
+        layout.Controls.Add(CreateLabel("Operação"), 0, 0);
+        layout.Controls.Add(CreateValue(request.Operation), 1, 0);
+        layout.Controls.Add(CreateLabel("Alvo"), 0, 1);
+        layout.Controls.Add(CreateValue(request.Subject), 1, 1);
+        layout.Controls.Add(CreateLabel("Detalhes"), 0, 2);
+        layout.Controls.Add(CreateValue(string.Join(" | ", request.Details)), 1, 2);
         layout.Controls.Add(CreateLabel("Requisição"), 0, 3);
         layout.Controls.Add(CreateValue(request.RequestId), 1, 3);
         var warning = new Label

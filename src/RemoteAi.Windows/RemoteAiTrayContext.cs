@@ -10,6 +10,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
     private readonly Func<AgentCredential, RemoteAiAgent> _agentFactory;
     private readonly DpapiCredentialStore _credentialStore;
     private readonly AppCatalog _catalog;
+    private readonly FileRootStore _rootStore;
     private readonly string _dataDirectory;
     private readonly Icon _connectedIcon = TrayIconFactory.Create(TrayIconStatus.Connected);
     private readonly Icon _pendingIcon = TrayIconFactory.Create(TrayIconStatus.Pending);
@@ -25,6 +26,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         AgentCredential credential,
         Control invoker,
         AppCatalog catalog,
+        FileRootStore rootStore,
         string dataDirectory)
     {
         _agent = agent;
@@ -33,6 +35,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         _credential = credential;
         _invoker = invoker;
         _catalog = catalog;
+        _rootStore = rootStore;
         _dataDirectory = dataDirectory;
 
         var statusItem = _menu.Items.Add("Status");
@@ -50,6 +53,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         _icon.Text = "Remote AI";
         _icon.ContextMenuStrip = _menu;
         _icon.Visible = true;
+        _rootStore.Changed += OnRootsChanged;
         _agent.StatusChanged += OnStatusChanged;
         _agent.Start();
     }
@@ -82,9 +86,25 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         };
     }
 
+    private void OnRootsChanged()
+    {
+        if (!_invoker.IsHandleCreated || _invoker.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _invoker.BeginInvoke(() => ReconnectAgent());
+        }
+        catch (Exception)
+        {
+        }
+    }
+
     private void ShowStatus()
     {
-        using var form = new StatusForm(GetSnapshot);
+        using var form = new StatusForm(GetSnapshot, _rootStore);
         form.ShowDialog();
     }
 
@@ -98,11 +118,15 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
 
         var credential = form.Credential;
         _credentialStore.Save(credential);
-        var newAgent = _agentFactory(credential);
+        _credential = credential;
+        ReconnectAgent();
+    }
+
+    private void ReconnectAgent()
+    {
         _agent.StatusChanged -= OnStatusChanged;
         _agent.Dispose();
-        _credential = credential;
-        _agent = newAgent;
+        _agent = _agentFactory(_credential);
         _agent.StatusChanged += OnStatusChanged;
         UpdateStatus("Reconectando");
         _agent.Start();
@@ -127,6 +151,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _rootStore.Changed -= OnRootsChanged;
             _agent.StatusChanged -= OnStatusChanged;
             _agent.Dispose();
             _icon.Visible = false;

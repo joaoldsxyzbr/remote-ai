@@ -13,26 +13,29 @@ internal sealed record StatusSnapshot(
 internal sealed class StatusForm : Form
 {
     private readonly Func<StatusSnapshot> _snapshotProvider;
+    private readonly FileRootStore _rootStore;
     private readonly Label _statusValue = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White };
     private readonly TextBox _deviceValue = CreateReadOnlyTextBox();
     private readonly TextBox _workerValue = CreateReadOnlyTextBox();
     private readonly TextBox _dataValue = CreateReadOnlyTextBox();
+    private readonly TextBox _rootsValue = CreateReadOnlyTextBox();
     private readonly ListBox _appsList = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, BackColor = UiTheme.Surface, Font = UiTheme.Regular };
     private readonly Label _feedback = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = UiTheme.Muted };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
     private StatusSnapshot _snapshot;
     private string _appsSignature = string.Empty;
 
-    public StatusForm(Func<StatusSnapshot> snapshotProvider)
+    public StatusForm(Func<StatusSnapshot> snapshotProvider, FileRootStore rootStore)
     {
         _snapshotProvider = snapshotProvider;
+        _rootStore = rootStore;
         _snapshot = snapshotProvider();
         Text = "Remote AI — Status";
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(680, 500);
+        ClientSize = new Size(780, 540);
         Font = UiTheme.Regular;
         BackColor = UiTheme.Background;
         ForeColor = UiTheme.Text;
@@ -81,7 +84,7 @@ internal sealed class StatusForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 4,
+            RowCount = 5,
             Padding = new Padding(24, 18, 24, 18),
             BackColor = UiTheme.Surface
         };
@@ -90,6 +93,7 @@ internal sealed class StatusForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
         layout.Controls.Add(CreateLabel("Dispositivo"), 0, 0);
         layout.Controls.Add(_deviceValue, 1, 0);
@@ -97,8 +101,10 @@ internal sealed class StatusForm : Form
         layout.Controls.Add(_workerValue, 1, 1);
         layout.Controls.Add(CreateLabel("Aplicativos"), 0, 2);
         layout.Controls.Add(_appsList, 1, 2);
-        layout.Controls.Add(CreateLabel("Dados locais"), 0, 3);
-        layout.Controls.Add(_dataValue, 1, 3);
+        layout.Controls.Add(CreateLabel("Pastas de arquivos"), 0, 3);
+        layout.Controls.Add(_rootsValue, 1, 3);
+        layout.Controls.Add(CreateLabel("Dados locais"), 0, 4);
+        layout.Controls.Add(_dataValue, 1, 4);
         return layout;
     }
 
@@ -120,6 +126,14 @@ internal sealed class StatusForm : Form
         var open = UiTheme.CreateSecondaryButton("Abrir pasta de dados");
         open.Width = 180;
         open.Click += (_, _) => OpenDataDirectory();
+        var manageRoots = UiTheme.CreateSecondaryButton("Gerenciar pastas");
+        manageRoots.Width = 160;
+        manageRoots.Click += (_, _) =>
+        {
+            using var form = new FileRootsForm(_rootStore);
+            form.ShowDialog();
+            RefreshSnapshot();
+        };
         var close = UiTheme.CreatePrimaryButton("Fechar");
         close.DialogResult = DialogResult.OK;
         var panel = new FlowLayoutPanel
@@ -130,6 +144,7 @@ internal sealed class StatusForm : Form
             BackColor = UiTheme.Background
         };
         panel.Controls.Add(close);
+        panel.Controls.Add(manageRoots);
         panel.Controls.Add(open);
         panel.Controls.Add(copy);
         AcceptButton = close;
@@ -145,6 +160,9 @@ internal sealed class StatusForm : Form
         _deviceValue.Text = _snapshot.DeviceId;
         _workerValue.Text = _snapshot.WorkerHost;
         _dataValue.Text = _snapshot.DataDirectory;
+        _rootsValue.Text = _rootStore.Roots.Count == 0
+            ? "Nenhuma — operações de arquivo bloqueadas"
+            : string.Join("; ", _rootStore.Roots);
         var signature = string.Join("|", _snapshot.Apps.Select(app => $"{app.Id}:{app.RequiresApproval}"));
         if (signature == _appsSignature)
         {

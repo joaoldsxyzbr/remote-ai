@@ -17,10 +17,9 @@ public sealed record CommandRequest(
 
 public sealed record ApprovalRequest(
     string RequestId,
-    string AppId,
-    string AppName,
-    string ExecutablePath,
-    IReadOnlyList<string> Arguments);
+    string Operation,
+    string Subject,
+    IReadOnlyList<string> Details);
 
 public enum CommandStatus
 {
@@ -33,7 +32,8 @@ public enum CommandStatus
 public sealed record CommandResult(
     string RequestId,
     CommandStatus Status,
-    string Message);
+    string Message,
+    object? Data = null);
 
 public sealed record AuditEntry(
     string RequestId,
@@ -42,6 +42,20 @@ public sealed record AuditEntry(
     string Decision,
     string Message,
     DateTimeOffset TimestampUtc);
+
+public sealed record ModuleRequest(
+    string RequestId,
+    string Operation,
+    IReadOnlyList<string> Arguments);
+
+public sealed record ModuleValidationResult(
+    bool Success,
+    string? Error,
+    bool RequiresApproval,
+    ApprovalRequest? Approval,
+    string AuditArgumentsJson);
+
+public sealed record ModuleExecutionResult(string Message, object? Data);
 
 public interface IAppExecutor
 {
@@ -56,4 +70,11 @@ public interface IApprovalService
 public interface IAuditLog
 {
     Task RecordAsync(AuditEntry entry, CancellationToken cancellationToken);
+}
+
+public interface IModuleHandler
+{
+    string Operation { get; }
+    Task<ModuleValidationResult> ValidateAsync(ModuleRequest request, CancellationToken cancellationToken);
+    Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken);
 }

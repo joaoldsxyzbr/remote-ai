@@ -18,6 +18,18 @@ const deviceId = `pc-teste-${randomUUID().slice(0, 8)}`;
 const mcpToken = randomBytes(32).toString("hex");
 const deviceToken = randomBytes(32).toString("hex");
 const seenRequests = new Set();
+const operations = [
+  "delete_file",
+  "get_system_info",
+  "list_directory",
+  "list_processes",
+  "open_app",
+  "read_file",
+  "stop_process",
+  "write_file"
+];
+const fileRoots = ["C:\\RemoteAiTestes"];
+const maxTransportBytes = 6 * 1048576 + 65536;
 let commandsIssued = 0;
 let port;
 let baseUrl;
@@ -62,16 +74,23 @@ describe("Remote AI E2E", { concurrency: 1, timeout: 120000 }, () => {
   });
 
   it("limita o corpo das requisições MCP", async () => {
-    const response = await rawMcp(mcpToken, JSON.stringify({ padding: "x".repeat(33000) }));
+    const response = await rawMcp(mcpToken, JSON.stringify({ padding: "x".repeat(maxTransportBytes) }));
     assert.equal(response.status, 413);
   });
 
   it("inicializa o cliente MCP e lista as ferramentas", async () => {
     const result = await client.listTools();
     assert.deepEqual(result.tools.map(tool => tool.name).sort(), [
+      "delete_file",
       "get_request_status",
+      "get_system_info",
       "list_allowed_apps",
-      "open_app"
+      "list_directory",
+      "list_processes",
+      "open_app",
+      "read_file",
+      "stop_process",
+      "write_file"
     ]);
   });
 
@@ -92,6 +111,96 @@ describe("Remote AI E2E", { concurrency: 1, timeout: 120000 }, () => {
     assert.equal(result.isError, false);
     assert.equal(result.payload.online, true);
     assert.equal(result.payload.apps[0].id, "notepad");
+    assert.deepEqual(result.payload.operations, operations);
+    assert.deepEqual(result.payload.fileRoots, fileRoots);
+  });
+
+  it("executa consultas de sistema, processos e diretório", async () => {
+    const system = await callOperation("get_system_info");
+    assert.equal(system.payload.status, "succeeded");
+    assert.equal(system.payload.result.machineName, "PC-TESTE");
+
+    const processes = await callOperation("list_processes");
+    assert.equal(processes.payload.status, "succeeded");
+    assert.equal(processes.payload.result.processes[0].name, "notepad");
+    assert.equal("commandLine" in processes.payload.result.processes[0], false);
+
+    const directory = await callOperation("list_directory", { path: fileRoots[0] });
+    assert.equal(directory.payload.status, "succeeded");
+    assert.equal(directory.payload.result.truncated, false);
+  });
+
+  it("exige aprovação para encerrar processo e excluir arquivo", async () => {
+    const stopId = randomUUID();
+    const stop = await callOperation("stop_process", { processId: 1234 }, stopId);
+    assert.equal(stop.payload.status, "pending");
+    agent.complete(stopId, "succeeded", "Processo encerrado.", { processId: 1234, stopped: true });
+    assert.equal((await waitForStatus(stopId, "succeeded")).result.stopped, true);
+
+    const deleteId = randomUUID();
+    const removal = await callOperation("delete_file", { path: `${fileRoots[0]}\\arquivo.txt` }, deleteId);
+    assert.equal(removal.payload.status, "pending");
+    agent.complete(deleteId, "succeeded", "Arquivo excluído.", { deleted: true });
+    assert.equal((await waitForStatus(deleteId, "succeeded")).result.deleted, true);
+  });
+
+  it("reconstrói argumentos grandes fragmentados", async () => {
+    const requestId = randomUUID();
+    const content = `a${"😀".repeat(9000)}fim`;
+    const pending = await callOperation("write_file", {
+      path: `${fileRoots[0]}\\grande.txt`,
+      content
+    }, requestId);
+    assert.equal(pending.payload.status, "pending");
+    const command = agent.commands.find(item => item.requestId === requestId);
+    assert.equal(command.arguments[1], content);
+    agent.complete(requestId, "succeeded", "Arquivo gravado.", { sizeBytes: Buffer.byteLength(content) });
+    assert.equal((await waitForStatus(requestId, "succeeded")).result.sizeBytes, Buffer.byteLength(content));
+  });
+
+  it("reconstrói resultados grandes fragmentados", async () => {
+    const requestId = randomUUID();
+    const content = `${"😀".repeat(9000)}á`;
+    const pending = await callOperation("read_file", {
+      path: `${fileRoots[0]}\\grande.txt`
+    }, requestId);
+    assert.equal(pending.payload.status, "pending");
+    agent.complete(requestId, "succeeded", "Arquivo lido.", {
+      path: `${fileRoots[0]}\\grande.txt`,
+      sizeBytes: Buffer.byteLength(content),
+      content
+    });
+    const result = await waitForStatus(requestId, "succeeded");
+    assert.equal(result.result.content, content);
+    assert.equal(result.result.sizeBytes, Buffer.byteLength(content));
+  });
+
+  it("preserva o limite exato de 1 MiB na escrita e na leitura", async () => {
+    const content = "\u0001".repeat(1048576);
+    const writeId = randomUUID();
+    const write = await callOperation("write_file", {
+      path: `${fileRoots[0]}\\limite.txt`,
+      content
+    }, writeId);
+    assert.equal(write.payload.status, "pending");
+    const command = agent.commands.find(item => item.requestId === writeId);
+    assert.equal(command.arguments[1], content);
+    agent.complete(writeId, "succeeded", "Arquivo gravado.", { sizeBytes: Buffer.byteLength(content) });
+    assert.equal((await waitForStatus(writeId, "succeeded")).result.sizeBytes, Buffer.byteLength(content));
+
+    const readId = randomUUID();
+    const read = await callOperation("read_file", {
+      path: `${fileRoots[0]}\\limite.txt`
+    }, readId);
+    assert.equal(read.payload.status, "pending");
+    agent.complete(readId, "succeeded", "Arquivo lido.", {
+      path: `${fileRoots[0]}\\limite.txt`,
+      sizeBytes: Buffer.byteLength(content),
+      content
+    });
+    const result = await waitForStatus(readId, "succeeded");
+    assert.equal(result.result.content, content);
+    assert.equal(result.result.sizeBytes, Buffer.byteLength(content));
   });
 
   it("mantém pendência, conclui após aprovação e evita duplicidade", async () => {
@@ -180,7 +289,9 @@ class SimulatedAgent {
     this.send({
       type: "hello",
       deviceId: this.deviceId,
-      apps: this.apps.map(({ id, name, requiresApproval }) => ({ id, name, requiresApproval }))
+      apps: this.apps.map(({ id, name, requiresApproval }) => ({ id, name, requiresApproval })),
+      operations,
+      fileRoots
     });
     await delay(50);
   }
@@ -190,6 +301,27 @@ class SimulatedAgent {
       return;
     }
     this.commands.push(payload);
+    if (operations.includes(payload.appId)) {
+      if (payload.appId === "get_system_info") {
+        setTimeout(() => this.complete(payload.requestId, "succeeded", "Sistema consultado.", {
+          machineName: "PC-TESTE",
+          osVersion: "Windows 11",
+          processorCount: 8
+        }), 10);
+      } else if (payload.appId === "list_processes") {
+        setTimeout(() => this.complete(payload.requestId, "succeeded", "Processos listados.", {
+          processes: [{ id: 123, name: "notepad", sessionId: 1 }],
+          truncated: false
+        }), 10);
+      } else if (payload.appId === "list_directory") {
+        setTimeout(() => this.complete(payload.requestId, "succeeded", "Diretório listado.", {
+          path: payload.arguments[0],
+          entries: [],
+          truncated: false
+        }), 10);
+      }
+      return;
+    }
     const app = this.apps.find(candidate => candidate.id === payload.appId);
     const allowed = app && app.allowedArgumentSets.some(set =>
       set.length === payload.arguments.length && set.every((value, index) => value === payload.arguments[index])
@@ -199,8 +331,8 @@ class SimulatedAgent {
     }
   }
 
-  complete(requestId, status, message) {
-    this.send({ type: "commandResult", requestId, status, message });
+  complete(requestId, status, message, data) {
+    this.send({ type: "commandResult", requestId, status, message, data });
   }
 
   commandsFor(requestId) {
@@ -241,6 +373,14 @@ async function openApp({ appId = "notepad", args = [], requestId = randomUUID() 
     commandsIssued++;
   }
   return callTool("open_app", { appId, arguments: args, requestId });
+}
+
+async function callOperation(name, args = {}, requestId = randomUUID()) {
+  if (!seenRequests.has(requestId)) {
+    seenRequests.add(requestId);
+    commandsIssued++;
+  }
+  return callTool(name, { ...args, requestId });
 }
 
 async function getStatus(requestId) {

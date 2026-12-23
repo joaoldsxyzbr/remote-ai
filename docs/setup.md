@@ -4,7 +4,7 @@
 
 - Windows 10 ou 11 para o aplicativo.
 - .NET 8 SDK para compilar o projeto.
-- Node.js 22 para o Worker.
+- Node.js 22 e npm 12.2.3 para o Worker; os comandos abaixo usam `npx` para fixar essa versão do npm.
 - Conta Cloudflare com Workers e Durable Objects disponíveis.
 - Vibe Work com permissão de administrador para adicionar um connector MCP personalizado.
 
@@ -47,7 +47,8 @@ A publicação é uma operação separada e deve ser autorizada explicitamente:
 
 ```bash
 cd worker
-npm ci
+npx --yes npm@12.2.3 ci
+npx --yes npm@12.2.3 audit --audit-level=high
 npm run build
 npx wrangler deploy
 ```
@@ -115,7 +116,8 @@ dotnet test tests/RemoteAi.Core.Tests/RemoteAi.Core.Tests.csproj --configuration
 dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release
 dotnet build remote-ai.sln --configuration Release
 cd worker
-npm ci
+npx --yes npm@12.2.3 ci
+npx --yes npm@12.2.3 audit --audit-level=high
 npm run typecheck
 npm test
 npm run test:e2e

@@ -207,6 +207,25 @@ public sealed class FileModuleHandlersTests
     }
 
     [Fact]
+    public async Task ListDirectoryRejectsEnumeratorResultOutsideRoot()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var outside = temporary.CreateDirectory("outside");
+        var store = CreateStore(data, root);
+        var directory = Directory.CreateDirectory(Path.Combine(root, "pasta")).FullName;
+        var outsideFile = Path.Combine(outside, "segredo.txt");
+        File.WriteAllText(outsideFile, "segredo");
+        var list = new ListDirectoryHandler(store, _ => new[] { outsideFile });
+        var request = Request(directory);
+        Assert.True((await list.ValidateAsync(request, CancellationToken.None)).Success);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            list.ExecuteAsync(request, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ExecutionRequiresSuccessfulValidation()
     {
         using var temporary = new TemporaryDirectory();

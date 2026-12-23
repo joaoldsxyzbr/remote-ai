@@ -100,7 +100,15 @@ internal abstract class FileHandlerBase : IModuleHandler
 
 internal sealed class ListDirectoryHandler : FileHandlerBase
 {
-    public ListDirectoryHandler(FileRootStore store) : base(store) { }
+    private readonly Func<string, IEnumerable<string>> _enumerateEntries;
+
+    public ListDirectoryHandler(FileRootStore store) : this(store, Directory.EnumerateFileSystemEntries) { }
+
+    internal ListDirectoryHandler(FileRootStore store, Func<string, IEnumerable<string>> enumerateEntries) : base(store)
+    {
+        _enumerateEntries = enumerateEntries;
+    }
+
     public override string Operation => "list_directory";
 
     public override Task<ModuleValidationResult> ValidateAsync(ModuleRequest request, CancellationToken cancellationToken)
@@ -127,7 +135,7 @@ internal sealed class ListDirectoryHandler : FileHandlerBase
     {
         using var opened = OpenFile(request, Argument(request, 0, 1), FileHandleKind.Directory, true);
         var fullPath = opened.FullPath;
-        var entries = Directory.EnumerateFileSystemEntries(fullPath)
+        var entries = _enumerateEntries(fullPath)
             .Where(entry => !FilePathGuard.IsSensitivePath(entry) && !FilePathGuard.IsReparsePoint(entry))
             .Take(201)
             .ToArray();

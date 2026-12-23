@@ -53,6 +53,30 @@ jobs:
           name: remote-ai-win-x64
           path: artifacts/remote-ai-win-x64.zip
 
+  real-agent:
+    name: real-agent
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: dotnet publish tests/RemoteAi.AgentHarness/RemoteAi.AgentHarness.csproj --configuration Release --output artifacts/agent-harness
+      - name: Fixar npm usado na instalação
+        working-directory: worker
+        run: npm install --global npm@12.2.3
+      - run: npm ci
+        working-directory: worker
+      - run: npm run test:real-agent
+        working-directory: worker
+        env:
+          REMOTE_AI_AGENT_HARNESS: ${{ github.workspace }}/artifacts/agent-harness/RemoteAi.AgentHarness.exe
+
   worker:
     name: worker
     runs-on: ubuntu-latest

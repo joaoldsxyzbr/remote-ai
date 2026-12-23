@@ -15,8 +15,10 @@ const workerDirectory = fileURLToPath(new URL("..", import.meta.url));
 const wranglerPath = fileURLToPath(new URL("../node_modules/wrangler/wrangler-dist/cli.js", import.meta.url));
 const devVarsPath = path.join(workerDirectory, ".dev.vars");
 const deviceId = `pc-teste-${randomUUID().slice(0, 8)}`;
+const otherDeviceId = `pc-outro-${randomUUID().slice(0, 8)}`;
 const mcpToken = randomBytes(32).toString("hex");
 const deviceToken = randomBytes(32).toString("hex");
+const otherDeviceToken = randomBytes(32).toString("hex");
 const seenRequests = new Set();
 const operations = [
   "delete_file",
@@ -98,6 +100,10 @@ describe("Remote AI E2E", { concurrency: 1, timeout: 120000 }, () => {
     await expectDeviceRejected(randomBytes(32).toString("hex"));
   });
 
+  it("rejeita handshake com dispositivo diferente da conexão", async () => {
+    await expectHelloDeviceRejected();
+  });
+
   it("nega abertura quando o PC está offline", async () => {
     const result = await openApp();
     assert.equal(result.isError, true);
@@ -113,6 +119,24 @@ describe("Remote AI E2E", { concurrency: 1, timeout: 120000 }, () => {
     assert.equal(result.payload.apps[0].id, "notepad");
     assert.deepEqual(result.payload.operations, operations);
     assert.deepEqual(result.payload.fileRoots, fileRoots);
+  });
+
+  it("rejeita capacidade que o agente não anunciou", async () => {
+    await agent.stop();
+    agent.advertisedOperations = operations.filter(operation => operation !== "read_file");
+    await agent.start();
+    try {
+      const requestId = randomUUID();
+      const result = await callOperation("read_file", { path: `${fileRoots[0]}\\arquivo.txt` }, requestId);
+      assert.equal(result.isError, true);
+      assert.equal(result.payload.error, "Capacidade não anunciada pelo PC");
+      assert.equal(agent.commandsFor(requestId), 0);
+    } finally {
+      agent.advertisedOperations = operations;
+      await agent.stop();
+      await agent.start();
+      await waitForPresence(true);
+    }
   });
 
   it("executa consultas de sistema, processos e diretório", async () => {
@@ -226,10 +250,12 @@ describe("Remote AI E2E", { concurrency: 1, timeout: 120000 }, () => {
     assert.equal(result.message, "Ação não aprovada no Windows.");
   });
 
-  it("nega aplicativo e argumentos fora da allowlist no agente", async () => {
+  it("rejeita aplicativo no Worker e argumentos fora da allowlist no agente", async () => {
     const invalidApp = randomUUID();
-    await openApp({ appId: "cmd", requestId: invalidApp });
-    await waitForStatus(invalidApp, "denied");
+    const rejected = await openApp({ appId: "cmd", requestId: invalidApp });
+    assert.equal(rejected.isError, true);
+    assert.equal(rejected.payload.error, "Capacidade não anunciada pelo PC");
+    assert.equal(agent.commandsFor(invalidApp), 0);
 
     const invalidArguments = randomUUID();
     await openApp({ args: ["/c", "calc"], requestId: invalidArguments });
@@ -266,6 +292,7 @@ class SimulatedAgent {
     this.token = token;
     this.commands = [];
     this.socket = null;
+    this.advertisedOperations = operations;
     this.apps = [{
       id: "notepad",
       name: "Bloco de Notas",
@@ -290,7 +317,7 @@ class SimulatedAgent {
       type: "hello",
       deviceId: this.deviceId,
       apps: this.apps.map(({ id, name, requiresApproval }) => ({ id, name, requiresApproval })),
-      operations,
+      operations: this.advertisedOperations,
       fileRoots
     });
     await delay(50);
@@ -422,6 +449,32 @@ async function expectDeviceRejected(token) {
   socket.terminate();
 }
 
+async function expectHelloDeviceRejected() {
+  const socket = new WebSocket(`${baseUrl.replace("http", "ws")}/agent`, {
+    headers: { Authorization: `Bearer ${otherDeviceToken}`, "X-RemoteAi-Device": otherDeviceId }
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      socket.once("open", resolve);
+      socket.once("error", reject);
+    });
+    socket.send(JSON.stringify({
+      type: "hello",
+      deviceId,
+      apps: [],
+      operations: [],
+      fileRoots: []
+    }));
+    const outcome = await Promise.race([
+      new Promise(resolve => socket.once("close", () => resolve("closed"))),
+      delay(750).then(() => "open")
+    ]);
+    assert.equal(outcome, "closed");
+  } finally {
+    socket.terminate();
+  }
+}
+
 async function connectClient() {
   const mcpClient = new Client({ name: "remote-ai-e2e", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
@@ -457,7 +510,10 @@ function rawMcp(token, body) {
 
 function writeDevVars() {
   const mcpMap = JSON.stringify({ [hash(mcpToken)]: deviceId });
-  const deviceMap = JSON.stringify({ [deviceId]: hash(deviceToken) });
+  const deviceMap = JSON.stringify({
+    [deviceId]: hash(deviceToken),
+    [otherDeviceId]: hash(otherDeviceToken)
+  });
   writeFileSync(devVarsPath, `MCP_TOKENS_JSON='${mcpMap}'\nDEVICE_TOKENS_JSON='${deviceMap}'\n`, { mode: 0o600 });
 }
 

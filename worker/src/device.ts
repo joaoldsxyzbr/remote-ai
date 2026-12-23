@@ -20,11 +20,16 @@ const encoder = new TextEncoder();
 
 export class DeviceDurableObject extends DurableObject<Env> {
   private readonly sockets = new Set<WebSocket>();
+  private readonly socketDevices = new Map<WebSocket, string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     for (const socket of this.ctx.getWebSockets("agent")) {
       this.sockets.add(socket);
+      const deviceId = socket.deserializeAttachment();
+      if (isValidDeviceId(deviceId)) {
+        this.socketDevices.set(socket, deviceId);
+      }
     }
   }
 
@@ -54,10 +59,16 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket esperado", { status: 426 });
     }
+    const deviceId = request.headers.get("X-RemoteAi-Device");
+    if (!isValidDeviceId(deviceId)) {
+      return Response.json({ error: "Dispositivo inválido" }, { status: 401 });
+    }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, ["agent"]);
+    server.serializeAttachment(deviceId);
     this.sockets.add(server);
+    this.socketDevices.set(server, deviceId);
     await this.ctx.storage.put("lastSeen", Date.now());
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -85,18 +96,25 @@ export class DeviceDurableObject extends DurableObject<Env> {
 
   webSocketClose(socket: WebSocket): void {
     this.sockets.delete(socket);
+    this.socketDevices.delete(socket);
   }
 
   webSocketError(socket: WebSocket): void {
     this.sockets.delete(socket);
+    this.socketDevices.delete(socket);
   }
 
   private async handleHello(socket: WebSocket, payload: Record<string, unknown>): Promise<void> {
     if (!isValidDeviceId(payload.deviceId)) {
       throw new Error("Dispositivo inválido");
     }
+    const connectionDeviceId = this.socketDevices.get(socket);
+    if (!connectionDeviceId || connectionDeviceId !== payload.deviceId) {
+      socket.close(1008, "Dispositivo divergente");
+      return;
+    }
     const expectedDeviceId = await this.ctx.storage.get<string>("deviceId");
-    if (expectedDeviceId && expectedDeviceId !== payload.deviceId) {
+    if (expectedDeviceId && expectedDeviceId !== connectionDeviceId) {
       socket.close(1008, "Dispositivo divergente");
       return;
     }
@@ -106,7 +124,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (!apps || !isValidOperations(operations) || !isValidFileRoots(fileRoots)) {
       throw new Error("Capacidades inválidas");
     }
-    await this.ctx.storage.put("deviceId", payload.deviceId);
+    await this.ctx.storage.put("deviceId", connectionDeviceId);
     await this.ctx.storage.put("apps", apps);
     await this.ctx.storage.put("operations", operations);
     await this.ctx.storage.put("fileRoots", fileRoots);
@@ -171,6 +189,16 @@ export class DeviceDurableObject extends DurableObject<Env> {
 
     if (!await this.isOnline(now)) {
       return Response.json({ error: "PC offline" }, { status: 503 });
+    }
+
+    const [apps, operations] = await Promise.all([
+      this.ctx.storage.get<AppSummary[]>("apps"),
+      this.ctx.storage.get<string[]>("operations")
+    ]);
+    const allowed = (operations ?? []).includes(payload.appId) ||
+      (apps ?? []).some(app => app.id === payload.appId);
+    if (!allowed) {
+      return Response.json({ error: "Capacidade não anunciada pelo PC" }, { status: 403 });
     }
 
     const stored: StoredCommand = {

@@ -61,7 +61,7 @@ export function isRateLimited(timestamps: number[], now: number, limit = 30, win
 
 export function toolText(value: unknown, isError = false) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(value) }],
+    content: [{ type: "text" as const, text: JSON.stringify(value) ?? "null" }],
     isError
   };
 }

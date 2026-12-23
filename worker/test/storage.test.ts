@@ -44,4 +44,27 @@ describe("armazenamento fragmentado", () => {
     await deleteChunks(storage, "command:1:arguments", count);
     expect([...values.keys()].some(key => key.startsWith("command:1:arguments:"))).toBe(false);
   });
+
+  it("rejeita contagens inválidas ao remover fragmentos", async () => {
+    const storage = { delete: async () => true } as unknown as DurableObjectStorage;
+    for (const count of [Number.NaN, -1, 1.5, 1025]) {
+      await expect(deleteChunks(storage, "command:1:result", count)).rejects.toThrow("Quantidade de blocos inválida");
+    }
+  });
+
+  it("remove fragmentos parciais quando uma gravação falha", async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      put: async (key: string, value: string) => {
+        if (key.endsWith(":1")) {
+          throw new Error("Falha injetada");
+        }
+        values.set(key, value);
+      },
+      delete: async (key: string) => values.delete(key)
+    } as unknown as DurableObjectStorage;
+
+    await expect(writeChunks(storage, "command:2:arguments", "x".repeat(40000))).rejects.toThrow("Falha injetada");
+    expect(values.size).toBe(0);
+  });
 });

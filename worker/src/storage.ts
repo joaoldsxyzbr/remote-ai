@@ -1,7 +1,7 @@
 export const storageChunkCharacters = 16000;
 
 export function chunkString(value: string, size = storageChunkCharacters): string[] {
-  if (size < 2) {
+  if (!Number.isSafeInteger(size) || size < 2) {
     throw new Error("Tamanho de bloco inválido");
   }
   const chunks: string[] = [];
@@ -30,10 +30,23 @@ export async function writeChunks(
   if (chunks.length > 1024) {
     throw new Error("Quantidade de blocos excedida");
   }
-  for (let index = 0; index < chunks.length; index++) {
-    await storage.put(`${key}:${index}`, chunks[index]);
+  const attempted: string[] = [];
+  try {
+    for (let index = 0; index < chunks.length; index++) {
+      const chunkKey = `${key}:${index}`;
+      attempted.push(chunkKey);
+      await storage.put(chunkKey, chunks[index]);
+    }
+    return chunks.length;
+  } catch (error) {
+    for (const chunkKey of attempted) {
+      try {
+        await storage.delete(chunkKey);
+      } catch {
+      }
+    }
+    throw error;
   }
-  return chunks.length;
 }
 
 export async function readChunks(
@@ -60,8 +73,11 @@ export async function deleteChunks(
   key: string,
   count: number | undefined
 ): Promise<void> {
-  if (!count) {
+  if (count === undefined) {
     return;
+  }
+  if (!Number.isSafeInteger(count) || count < 0 || count > 1024) {
+    throw new Error("Quantidade de blocos inválida");
   }
   for (let index = 0; index < count; index++) {
     await storage.delete(`${key}:${index}`);

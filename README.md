@@ -2,24 +2,37 @@
 
 Controle remoto de aplicativos no Windows por meio do Model Context Protocol (MCP), com aprovação local e execução somente dentro de uma lista de permissões.
 
-## Proposta
+## Como funciona
 
-O projeto combina um aplicativo Windows em C#/.NET com um Worker TypeScript na Cloudflare. O Vibe Work chama o endpoint MCP do Worker, que se comunica com o PC por uma conexão WebSocket iniciada pelo próprio Windows.
+O Vibe Work chama um Worker TypeScript na Cloudflare. O Worker encaminha a solicitação por um Durable Object para um aplicativo C#/.NET no Windows, que mantém uma conexão WebSocket de saída. O PC valida a allowlist, pede aprovação quando necessária, executa como o usuário logado e registra a ação em SQLite.
 
-A primeira versão permitirá somente abrir aplicativos explicitamente allowlistados, começando pelo Bloco de Notas. Não haverá shell arbitrário, acesso geral a arquivos, controle de mouse/teclado ou captura de tela.
+```text
+Vibe Work → Worker /mcp → Durable Object → aplicativo Windows
+```
+
+A primeira versão permite somente abrir aplicativos explicitamente allowlistados, começando pelo Bloco de Notas. Não há shell arbitrário, acesso geral a arquivos, controle de mouse/teclado ou captura de tela.
 
 ## Segurança
 
 - Nenhuma porta de entrada no Windows.
 - Tokens separados para o cliente MCP e para cada dispositivo.
 - Allowlist validada no PC, não apenas no Worker.
-- Confirmação local por padrão, com negação em caso de timeout ou desconexão.
-- Auditoria local em SQLite.
-- Segredos fora do repositório e dos logs.
+- Confirmação local por padrão, com negação em timeout ou desconexão.
+- Requisições idempotentes e estados pendentes com expiração.
+- Auditoria local e tokens fora do repositório e dos logs.
+
+Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md) e [Configuração](docs/setup.md).
+
+## Desenvolvimento
+
+- Aplicativo e núcleo: .NET 8.
+- Worker: TypeScript, Node.js 22, Wrangler e Durable Objects.
+- CI: testes do núcleo, build Windows e validação do Worker.
+- Nenhum job de CI publica o Worker ou altera infraestrutura.
 
 ## Estado
 
-Projeto em implementação. A arquitetura e os requisitos estão sendo transformados em código com testes e revisão por pull request.
+Implementação inicial em revisão. O deploy na Cloudflare e o teste em um PC real são etapas posteriores e exigem autorização explícita.
 
 ## Licença
 

@@ -32,7 +32,7 @@ As pastas de arquivos começam vazias. Não há shell arbitrário, acesso fora d
 
 O Worker visualiza comandos, metadados e conteúdo dos arquivos liberados; não há criptografia de ponta a ponta.
 
-Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [Configuração](docs/setup.md) e [Roteiro de aceite](docs/acceptance.md).
+Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [Contrato de qualidade](docs/quality.md), [Configuração](docs/setup.md) e [Roteiro de aceite](docs/acceptance.md).
 
 ## Desenvolvimento
 

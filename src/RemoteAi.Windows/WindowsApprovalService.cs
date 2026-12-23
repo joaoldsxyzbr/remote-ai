@@ -18,9 +18,15 @@ internal sealed class WindowsApprovalService : IApprovalService
         using var registration = cancellationToken.Register(() =>
         {
             completion.TrySetCanceled(cancellationToken);
-            if (form is not null && _invoker.IsHandleCreated)
+            try
             {
-                _invoker.BeginInvoke(() => form.DialogResult = DialogResult.Cancel);
+                if (form is not null && _invoker.IsHandleCreated)
+                {
+                    _invoker.BeginInvoke(() => form.DialogResult = DialogResult.Cancel);
+                }
+            }
+            catch (Exception)
+            {
             }
         });
 

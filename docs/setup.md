@@ -56,7 +56,14 @@ A URL pública terá o formato `https://<worker>.<conta>.workers.dev`.
 
 ## 4. Configurar o Windows
 
-Execute `src/RemoteAi.Windows` e preencha na primeira execução:
+Use o artefato `remote-ai-win-x64` publicado pelo CI ou compile localmente:
+
+```powershell
+dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output artifacts/win-x64
+Compress-Archive -Path artifacts/win-x64/* -DestinationPath artifacts/remote-ai-win-x64.zip -Force
+```
+
+Extraia o ZIP e execute `RemoteAi.Windows.exe`. Preencha na primeira execução:
 
 - URL WebSocket: `wss://<worker>.<conta>.workers.dev/agent`.
 - ID do dispositivo: o mesmo ID usado nos segredos.
@@ -91,3 +98,5 @@ npm run build
 ```
 
 O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência e limite de comandos. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
+
+Para validar o produto completo, siga o [Roteiro de aceite](acceptance.md).

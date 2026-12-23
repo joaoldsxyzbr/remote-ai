@@ -21,18 +21,19 @@ A primeira versão permite somente abrir aplicativos explicitamente allowlistado
 - Requisições idempotentes e estados pendentes com expiração.
 - Auditoria local e tokens fora do repositório e dos logs.
 
-Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md) e [Configuração](docs/setup.md).
+Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [Configuração](docs/setup.md) e [Roteiro de aceite](docs/acceptance.md).
 
 ## Desenvolvimento
 
 - Aplicativo e núcleo: .NET 8.
 - Worker: TypeScript, Node.js 22, Wrangler e Durable Objects.
 - CI: 26 testes do núcleo, testes de integração Windows, 17 testes do Worker e 12 cenários E2E.
+- Artefato `remote-ai-win-x64`: pacote Windows auto contido para teste, sem exigir .NET SDK.
 - Nenhum job de CI publica o Worker ou altera infraestrutura.
 
 ## Estado
 
-Implementação inicial em revisão. O deploy na Cloudflare e o teste em um PC real são etapas posteriores e exigem autorização explícita.
+Versão 0.1.0 em revisão, com bandeja colorida por status, painel ao vivo, reconfiguração e aprovação com timeout. O deploy na Cloudflare e o aceite em um PC real exigem autorização explícita.
 
 ## Licença
 

@@ -35,6 +35,14 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build remote-ai.sln --configuration Release
       - run: dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release
+      - name: Publicar pacote Windows
+        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output artifacts/win-x64
+      - name: Compactar pacote Windows
+        run: Compress-Archive -Path artifacts/win-x64/* -DestinationPath artifacts/remote-ai-win-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-ai-win-x64
+          path: artifacts/remote-ai-win-x64.zip
 
   worker:
     name: worker

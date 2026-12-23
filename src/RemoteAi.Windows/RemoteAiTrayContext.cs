@@ -1,22 +1,44 @@
+using RemoteAi.Core;
+
 namespace RemoteAi.Windows;
 
 internal sealed class RemoteAiTrayContext : ApplicationContext
 {
     private readonly NotifyIcon _icon = new();
     private readonly ContextMenuStrip _menu = new();
-    private readonly RemoteAiAgent _agent;
     private readonly Control _invoker;
-    private readonly string _deviceId;
+    private readonly Func<AgentCredential, RemoteAiAgent> _agentFactory;
+    private readonly DpapiCredentialStore _credentialStore;
+    private readonly AppCatalog _catalog;
+    private readonly string _dataDirectory;
+    private readonly Icon _connectedIcon = TrayIconFactory.Create(TrayIconStatus.Connected);
+    private readonly Icon _pendingIcon = TrayIconFactory.Create(TrayIconStatus.Pending);
+    private readonly Icon _offlineIcon = TrayIconFactory.Create(TrayIconStatus.Offline);
+    private RemoteAiAgent _agent;
+    private AgentCredential _credential;
     private string _status = "Iniciando";
 
-    public RemoteAiTrayContext(RemoteAiAgent agent, Control invoker, string deviceId)
+    public RemoteAiTrayContext(
+        RemoteAiAgent agent,
+        Func<AgentCredential, RemoteAiAgent> agentFactory,
+        DpapiCredentialStore credentialStore,
+        AgentCredential credential,
+        Control invoker,
+        AppCatalog catalog,
+        string dataDirectory)
     {
         _agent = agent;
+        _agentFactory = agentFactory;
+        _credentialStore = credentialStore;
+        _credential = credential;
         _invoker = invoker;
-        _deviceId = deviceId;
+        _catalog = catalog;
+        _dataDirectory = dataDirectory;
 
         var statusItem = _menu.Items.Add("Status");
         statusItem.Click += (_, _) => ShowStatus();
+        var configureItem = _menu.Items.Add("Configurar");
+        configureItem.Click += (_, _) => Configure();
         var exitItem = _menu.Items.Add("Sair");
         exitItem.Click += (_, _) =>
         {
@@ -24,7 +46,7 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
             ExitThread();
         };
 
-        _icon.Icon = SystemIcons.Application;
+        _icon.Icon = _pendingIcon;
         _icon.Text = "Remote AI";
         _icon.ContextMenuStrip = _menu;
         _icon.Visible = true;
@@ -41,24 +63,64 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
 
         try
         {
-            _invoker.BeginInvoke(() =>
-            {
-                _status = status;
-                _icon.Text = $"Remote AI: {status}";
-            });
+            _invoker.BeginInvoke(() => UpdateStatus(status));
         }
         catch (Exception)
         {
         }
     }
 
+    private void UpdateStatus(string status)
+    {
+        _status = status;
+        _icon.Text = $"Remote AI: {status}";
+        _icon.Icon = status switch
+        {
+            "Conectado" => _connectedIcon,
+            "Desconectado" => _offlineIcon,
+            _ => _pendingIcon
+        };
+    }
+
     private void ShowStatus()
     {
-        MessageBox.Show(
-            $"Dispositivo: {_deviceId}\nEstado: {_status}\n\nAções somente são executadas após validação da allowlist e aprovação local quando exigida.",
-            "Remote AI",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
+        using var form = new StatusForm(GetSnapshot);
+        form.ShowDialog();
+    }
+
+    private void Configure()
+    {
+        using var form = new AgentConfigForm(_credential);
+        if (form.ShowDialog() != DialogResult.OK || form.Credential is null)
+        {
+            return;
+        }
+
+        var credential = form.Credential;
+        _credentialStore.Save(credential);
+        var newAgent = _agentFactory(credential);
+        _agent.StatusChanged -= OnStatusChanged;
+        _agent.Dispose();
+        _credential = credential;
+        _agent = newAgent;
+        _agent.StatusChanged += OnStatusChanged;
+        UpdateStatus("Reconectando");
+        _agent.Start();
+    }
+
+    private StatusSnapshot GetSnapshot()
+    {
+        return new StatusSnapshot(
+            _credential.DeviceId,
+            _status,
+            WorkerHost(_credential.WorkerWebSocketUrl),
+            _catalog.ListEnabled(),
+            _dataDirectory);
+    }
+
+    private static string WorkerHost(string url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
     }
 
     protected override void Dispose(bool disposing)
@@ -66,9 +128,13 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         if (disposing)
         {
             _agent.StatusChanged -= OnStatusChanged;
+            _agent.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();
+            _connectedIcon.Dispose();
+            _pendingIcon.Dispose();
+            _offlineIcon.Dispose();
         }
 
         base.Dispose(disposing);

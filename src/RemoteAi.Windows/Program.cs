@@ -46,8 +46,16 @@ internal static class Program
                 new WindowsAppExecutor(),
                 audit,
                 TimeSpan.FromSeconds(65));
-            using var agent = new RemoteAiAgent(credential, catalog, processor);
-            using var tray = new RemoteAiTrayContext(agent, invoker, credential.DeviceId);
+            RemoteAiAgent CreateAgent(AgentCredential current) => new(current, catalog, processor);
+            var agent = CreateAgent(credential);
+            using var tray = new RemoteAiTrayContext(
+                agent,
+                CreateAgent,
+                credentialStore,
+                credential,
+                invoker,
+                catalog,
+                dataDirectory);
             Application.Run(tray);
         }
         catch (Exception exception)

@@ -27,7 +27,7 @@ Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md) e [
 
 - Aplicativo e núcleo: .NET 8.
 - Worker: TypeScript, Node.js 22, Wrangler e Durable Objects.
-- CI: testes do núcleo, build Windows e validação do Worker.
+- CI: 26 testes do núcleo, testes de integração Windows, 17 testes do Worker e 12 cenários E2E.
 - Nenhum job de CI publica o Worker ou altera infraestrutura.
 
 ## Estado

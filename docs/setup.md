@@ -80,12 +80,14 @@ Cada entrada possui `id`, `name`, `executablePath`, `allowedArgumentSets`, `requ
 
 ```bash
 dotnet test tests/RemoteAi.Core.Tests/RemoteAi.Core.Tests.csproj --configuration Release
+dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release
 dotnet build remote-ai.sln --configuration Release
 cd worker
 npm ci
 npm run typecheck
 npm test
+npm run test:e2e
 npm run build
 ```
 
-Para executar o smoke test somente em loopback, rode `npm run smoke:setup` no diretório `worker`, inicie `npm run dev -- --port 8787` e, em outro terminal, execute `npm run test:smoke`. O setup cria um `.dev.vars` com tokens sintéticos e permissão de leitura somente para o usuário. Nunca use esse procedimento contra um Worker de produção.
+O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência e limite de comandos. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.

@@ -12,18 +12,22 @@ import {
   parseAppSummaries
 } from "./protocol";
 import { deleteChunks, readChunks, writeChunks } from "./storage";
+import { parseDeviceLimits } from "./limits";
+import type { DeviceLimits } from "./limits";
 import type { AppSummary, Env, StoredCommand } from "./types";
 
-const requestTtlMs = 86400000;
 const onlineTimeoutMs = 45000;
 const encoder = new TextEncoder();
 
 export class DeviceDurableObject extends DurableObject<Env> {
   private readonly sockets = new Set<WebSocket>();
   private readonly socketDevices = new Map<WebSocket, string>();
+  private readonly limits: DeviceLimits;
+  private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.limits = parseDeviceLimits(env.REMOTE_AI_LIMITS_JSON);
     for (const socket of this.ctx.getWebSockets("agent")) {
       this.sockets.add(socket);
       const deviceId = socket.deserializeAttachment();
@@ -39,11 +43,13 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return this.acceptAgent(request);
     }
     if (url.pathname === "/apps") {
+      const usage = await this.mutate(() => this.getUsage());
       return Response.json({
         online: await this.isOnline(Date.now()),
         apps: await this.ctx.storage.get<AppSummary[]>("apps") ?? [],
         operations: await this.ctx.storage.get<string[]>("operations") ?? [],
-        fileRoots: await this.ctx.storage.get<string[]>("fileRoots") ?? []
+        fileRoots: await this.ctx.storage.get<string[]>("fileRoots") ?? [],
+        usage
       });
     }
     if (url.pathname === "/commands") {
@@ -131,6 +137,10 @@ export class DeviceDurableObject extends DurableObject<Env> {
   }
 
   private async handleResult(payload: Record<string, unknown>): Promise<void> {
+    return this.mutate(() => this.handleResultExclusive(payload));
+  }
+
+  private async handleResultExclusive(payload: Record<string, unknown>): Promise<void> {
     if (!isValidRequestId(payload.requestId) || !isValidStatus(payload.status) ||
         typeof payload.message !== "string" || payload.message.length > 2000) {
       throw new Error("Resultado inválido");
@@ -139,9 +149,21 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (dataJson && encoder.encode(dataJson).length > maxTransportBytes) {
       throw new Error("Resultado acima do limite");
     }
+    await this.cleanupExpired(Date.now());
     const key = requestKey(payload.requestId);
     const stored = await this.ctx.storage.get<StoredCommand>(key);
     if (!stored || stored.status !== "pending") {
+      return;
+    }
+    const resultBytes = dataJson ? encoder.encode(dataJson).length : 0;
+    const usage = await this.getUsage();
+    if (usage.payloadBytes - (stored.resultBytes ?? 0) + resultBytes > this.limits.maxPayloadBytes) {
+      await this.writeResult(key, {
+        ...stored,
+        status: "failed",
+        message: "Limite de armazenamento excedido.",
+        updatedAt: Date.now()
+      }, null);
       return;
     }
     await this.writeResult(key, {
@@ -153,6 +175,10 @@ export class DeviceDurableObject extends DurableObject<Env> {
   }
 
   private async openCommand(request: Request): Promise<Response> {
+    return this.mutate(() => this.openCommandExclusive(request));
+  }
+
+  private async openCommandExclusive(request: Request): Promise<Response> {
     if (request.method !== "POST") {
       return Response.json({ error: "Método não permitido" }, { status: 405 });
     }
@@ -173,7 +199,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
     const now = Date.now();
     const key = requestKey(payload.requestId);
     const existing = await this.readCommand(key);
-    if (existing && now - existing.updatedAt < requestTtlMs) {
+    if (existing && now - existing.updatedAt < this.limits.requestTtlMs) {
       return Response.json(existing, { status: existing.status === "pending" ? 202 : 200 });
     }
     if (existing) {
@@ -200,6 +226,12 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (!allowed) {
       return Response.json({ error: "Capacidade não anunciada pelo PC" }, { status: 403 });
     }
+
+    const argumentBytes = encoder.encode(JSON.stringify(payload.arguments)).length;
+    if (!await this.ensureCapacity(argumentBytes)) {
+      return Response.json({ error: "Limite de armazenamento excedido" }, { status: 429 });
+    }
+    await this.ctx.storage.setAlarm(Date.now() + this.limits.cleanupIntervalMs);
 
     const stored: StoredCommand = {
       requestId: payload.requestId,
@@ -234,6 +266,10 @@ export class DeviceDurableObject extends DurableObject<Env> {
   }
 
   private async getCommand(requestId: string): Promise<Response> {
+    return this.mutate(() => this.getCommandExclusive(requestId));
+  }
+
+  private async getCommandExclusive(requestId: string): Promise<Response> {
     if (!isValidRequestId(requestId)) {
       return Response.json({ error: "Requisição inválida" }, { status: 400 });
     }
@@ -242,7 +278,7 @@ export class DeviceDurableObject extends DurableObject<Env> {
     if (!stored) {
       return Response.json({ error: "Requisição não encontrada" }, { status: 404 });
     }
-    if (Date.now() - stored.updatedAt >= requestTtlMs) {
+    if (Date.now() - stored.updatedAt >= this.limits.requestTtlMs) {
       await this.deleteCommand(key);
       return Response.json({ error: "Requisição expirada" }, { status: 404 });
     }
@@ -251,14 +287,34 @@ export class DeviceDurableObject extends DurableObject<Env> {
 
   private async writeCommand(key: string, command: StoredCommand): Promise<void> {
     await this.deleteCommand(key);
-    const argumentsJson = JSON.stringify(command.arguments);
-    if (argumentsJson.length > 16000) {
-      const metadata: StoredCommand = { ...command, arguments: [], argumentsChunkCount: 0, resultChunkCount: 0 };
-      metadata.argumentsChunkCount = await writeChunks(this.ctx.storage, `${key}:args`, argumentsJson);
-      await this.ctx.storage.put(key, metadata);
-      return;
+    try {
+      const argumentsJson = JSON.stringify(command.arguments);
+      const argumentBytes = encoder.encode(argumentsJson).length;
+      if (argumentsJson.length > 16000) {
+        const metadata: StoredCommand = {
+          ...command,
+          arguments: [],
+          argumentsChunkCount: 0,
+          argumentBytes,
+          resultChunkCount: 0,
+          resultBytes: 0
+        };
+        metadata.argumentsChunkCount = await writeChunks(this.ctx.storage, `${key}:args`, argumentsJson);
+        await this.ctx.storage.put(key, metadata);
+      } else {
+        await this.ctx.storage.put(key, {
+          ...command,
+          argumentsChunkCount: 0,
+          argumentBytes,
+          resultChunkCount: 0,
+          resultBytes: 0
+        });
+      }
+      await this.addToIndex(key);
+    } catch (error) {
+      await this.deleteCommand(key);
+      throw error;
     }
-    await this.ctx.storage.put(key, { ...command, argumentsChunkCount: 0, resultChunkCount: 0 });
   }
 
   private async readCommand(key: string): Promise<StoredCommand | null> {
@@ -277,18 +333,20 @@ export class DeviceDurableObject extends DurableObject<Env> {
 
   private async writeResult(key: string, command: StoredCommand, data: unknown): Promise<void> {
     await deleteChunks(this.ctx.storage, `${key}:result`, command.resultChunkCount);
-    if (data === undefined) {
-      await this.ctx.storage.put(key, { ...command, result: null, resultChunkCount: 0 });
-      return;
-    }
     const dataJson = JSON.stringify(data);
-    if (dataJson.length > 16000) {
-      const metadata: StoredCommand = { ...command, result: null, resultChunkCount: 0 };
+    const resultBytes = dataJson ? encoder.encode(dataJson).length : 0;
+    if (dataJson && dataJson.length > 16000) {
+      const metadata: StoredCommand = { ...command, result: null, resultChunkCount: 0, resultBytes };
       metadata.resultChunkCount = await writeChunks(this.ctx.storage, `${key}:result`, dataJson);
       await this.ctx.storage.put(key, metadata);
       return;
     }
-    await this.ctx.storage.put(key, { ...command, result: data, resultChunkCount: 0 });
+    await this.ctx.storage.put(key, {
+      ...command,
+      result: data ?? null,
+      resultChunkCount: 0,
+      resultBytes
+    });
   }
 
   private async deleteCommand(key: string): Promise<void> {
@@ -298,6 +356,87 @@ export class DeviceDurableObject extends DurableObject<Env> {
       await deleteChunks(this.ctx.storage, `${key}:result`, stored.resultChunkCount);
     }
     await this.ctx.storage.delete(key);
+    await this.removeFromIndex(key);
+  }
+
+  private async getIndex(): Promise<string[]> {
+    return await this.ctx.storage.get<string[]>("requestIndex") ?? [];
+  }
+
+  private async addToIndex(key: string): Promise<void> {
+    const index = await this.getIndex();
+    if (!index.includes(key)) {
+      index.push(key);
+      await this.ctx.storage.put("requestIndex", index);
+    }
+  }
+
+  private async removeFromIndex(key: string): Promise<void> {
+    const index = await this.getIndex();
+    const filtered = index.filter(candidate => candidate !== key);
+    if (filtered.length !== index.length) {
+      await this.ctx.storage.put("requestIndex", filtered);
+    }
+  }
+
+  private async getUsage(): Promise<{ count: number; pending: number; payloadBytes: number }> {
+    let count = 0;
+    let pending = 0;
+    let payloadBytes = 0;
+    for (const key of await this.getIndex()) {
+      const stored = await this.ctx.storage.get<StoredCommand>(key);
+      if (!stored) {
+        await this.removeFromIndex(key);
+        continue;
+      }
+      count++;
+      if (stored.status === "pending") {
+        pending++;
+      }
+      payloadBytes += (stored.argumentBytes ?? 0) + (stored.resultBytes ?? 0);
+    }
+    return { count, pending, payloadBytes };
+  }
+
+  private async ensureCapacity(incomingBytes: number): Promise<boolean> {
+    await this.cleanupExpired(Date.now());
+    const usage = await this.getUsage();
+    return usage.count < this.limits.maxRequests &&
+      usage.pending < this.limits.maxPending &&
+      usage.payloadBytes + incomingBytes <= this.limits.maxPayloadBytes;
+  }
+
+  private async cleanupExpired(now: number): Promise<void> {
+    for (const key of await this.getIndex()) {
+      const stored = await this.ctx.storage.get<StoredCommand>(key);
+      if (!stored) {
+        await this.removeFromIndex(key);
+        continue;
+      }
+      if (now - stored.updatedAt >= this.limits.requestTtlMs) {
+        await this.deleteCommand(key);
+      }
+    }
+  }
+
+  async alarm(): Promise<void> {
+    return this.mutate(async () => {
+      const now = Date.now();
+      await this.cleanupExpired(now);
+      await this.ctx.storage.setAlarm(now + this.limits.cleanupIntervalMs);
+    });
+  }
+
+  private async mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.mutationQueue;
+    let release: () => void = () => {};
+    this.mutationQueue = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
   }
 
   private async isOnline(now: number): Promise<boolean> {

@@ -61,6 +61,10 @@ Adicione um Custom MCP Connector com a URL `https://<worker>.<conta>.workers.dev
 | A20 | Remover a root e repetir uma operação de arquivo | Acesso negado imediatamente e root removida após reconexão. |
 | A21 | Tentar arquivo acima de 1 MiB e UTF-8 inválido | Operação recusada ou falha sem exceder o limite. |
 | A22 | Ler e gravar um arquivo de exatamente 1 MiB | Operação concluída dentro do limite; acima disso é recusada. |
+| A23 | Enviar handshake com ID diferente da conexão autenticada | Socket rejeitado e nenhuma capacidade alterada. |
+| A24 | Chamar aplicativo ou operação não anunciada | Resposta de capacidade negada; nenhum comando chega ao Windows. |
+| A25 | Exceder cotas de pendências, total ou payload | Comando rejeitado ou resultado `failed`; expirados liberam cota por alarm. |
+| A26 | Corromper `apps.json` ou `files.json` | Backup `.corrupt` e aviso; app inicia sem aplicativos ou roots. |
 
 Para consultar o status, use `get_request_status` com o `requestId` retornado pela operação. Ações de leitura/escrita/exclusão e encerramento de processo permanecem `pending` até a decisão local.
 

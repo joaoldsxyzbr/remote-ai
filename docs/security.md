@@ -14,6 +14,7 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - O token do PC é cifrado com DPAPI `CurrentUser` no perfil do usuário Windows.
 - Tokens são enviados em headers, nunca na URL.
 - A presença exige WebSocket e heartbeat nos últimos 45 segundos.
+- O header autenticado, o socket e `hello.deviceId` são vinculados; comandos fora das capacidades anunciadas são rejeitados no Worker e no Windows.
 - IDs de requisição impedem execução duplicada; estados expiram após 24 horas.
 - O limite é de 30 novos comandos por minuto por dispositivo.
 
@@ -45,6 +46,10 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - O teto interno fica abaixo do [limite de 32 MiB documentado pela Cloudflare](https://developers.cloudflare.com/durable-objects/platform/limits/) para mensagens WebSocket recebidas.
 - Valores grandes no Durable Object são divididos em blocos de 16.000 caracteres UTF-16, sem separar pares surrogate, com no máximo 1.024 blocos.
 - O limite por arquivo é aplicado no Windows; aceitar uma requisição no Worker não contorna as roots nem as validações locais.
+- O Durable Object limita 256 requisições, 32 pendências e 64 MiB de payloads por dispositivo. Excedente é rejeitado sem remover pendências; resultados que estourariam a cota marcam a operação como `failed`.
+- Um índice e um alarm removem registros expirados. `list_allowed_apps` expõe somente contadores agregados em `usage`, sem argumentos ou conteúdo.
+- Os processadores Windows limitam 1.024 IDs e 16 pendências cada; tarefas concluídas expiram após 24 horas e pendências não são apagadas pela limpeza.
+- A auditoria local mantém no máximo 100.000 entradas e 90 dias de retenção.
 
 ## Operação segura
 

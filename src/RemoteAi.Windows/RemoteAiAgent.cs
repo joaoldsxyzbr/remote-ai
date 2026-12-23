@@ -22,7 +22,10 @@ internal sealed class RemoteAiAgent : IDisposable
     private readonly FileRootStore? _rootStore;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly object _lifecycleSync = new();
     private Task? _runTask;
+    private bool _started;
+    private bool _disposed;
 
     public RemoteAiAgent(
         AgentCredential credential,
@@ -40,9 +43,23 @@ internal sealed class RemoteAiAgent : IDisposable
 
     public event Action<string>? StatusChanged;
 
+    internal Task? RunTask => _runTask;
+
     public void Start()
     {
-        _runTask = Task.Run(() => RunAsync(_cancellation.Token));
+        lock (_lifecycleSync)
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(RemoteAiAgent));
+            }
+            if (_started)
+            {
+                return;
+            }
+            _started = true;
+            _runTask = Task.Run(() => RunAsync(_cancellation.Token));
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -230,16 +247,45 @@ internal sealed class RemoteAiAgent : IDisposable
 
     public void Dispose()
     {
-        _cancellation.Cancel();
+        Task? runTask;
+        lock (_lifecycleSync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            _cancellation.Cancel();
+            runTask = _runTask;
+        }
+
+        if (runTask is null)
+        {
+            _cancellation.Dispose();
+            _sendLock.Dispose();
+            return;
+        }
+
         try
         {
-            _runTask?.Wait(TimeSpan.FromSeconds(2));
+            runTask.Wait(TimeSpan.FromSeconds(2));
         }
         catch (AggregateException)
         {
         }
+        catch (OperationCanceledException)
+        {
+        }
 
-        _cancellation.Dispose();
+        _ = runTask.ContinueWith(
+            _ =>
+            {
+                _cancellation.Dispose();
+                _sendLock.Dispose();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private sealed record HelloPayload(

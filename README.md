@@ -27,6 +27,7 @@ As pastas de arquivos começam vazias. Não há shell arbitrário, acesso fora d
 - Proteção contra traversal, UNC, alternate data streams, reparse points e arquivos sensíveis.
 - Abertura de aplicativos, leitura/escrita/exclusão de arquivos e encerramento de processos exigem aprovação local.
 - Negação por padrão em timeout, erro ou desconexão; requisições idempotentes.
+- Identidade vinculada ao socket, capacidades validadas nos dois lados e cotas de memória, armazenamento e retenção.
 - Arquivos UTF-8 de até 1 MiB por operação e auditoria sem conteúdo de arquivos.
 - Credencial do PC protegida por DPAPI e auditoria local em SQLite.
 

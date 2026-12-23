@@ -3,6 +3,7 @@ import type { DeviceDurableObject } from "./device";
 export interface Env {
   MCP_TOKENS_JSON: string;
   DEVICE_TOKENS_JSON: string;
+  REMOTE_AI_LIMITS_JSON?: string;
   DEVICE: DurableObjectNamespace<DeviceDurableObject>;
 }
 
@@ -25,6 +26,8 @@ export interface StoredCommand {
   createdAt: number;
   updatedAt: number;
   argumentsChunkCount?: number;
+  argumentBytes?: number;
   result?: unknown;
   resultChunkCount?: number;
+  resultBytes?: number;
 }

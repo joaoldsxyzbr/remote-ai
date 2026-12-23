@@ -98,6 +98,12 @@ A aprovação do connector não substitui a aprovação local do Windows para es
 
 Consultas somente leitura aguardam o resultado por até 2 segundos no Worker. Ações que exigem aprovação retornam `pending`; use `get_request_status` com o `requestId` para acompanhar.
 
+## Limites operacionais
+
+Os padrões são 256 requisições armazenadas, 32 pendências, 64 MiB de payloads, TTL de 24 horas e limpeza a cada 15 minutos por dispositivo. `list_allowed_apps` retorna esses contadores em `usage`.
+
+Opcionalmente, `REMOTE_AI_LIMITS_JSON` permite ajustar `maxRequests`, `maxPending`, `maxPayloadBytes`, `requestTtlMs` e `cleanupIntervalMs` dentro de intervalos validados. Uma configuração inválida volta aos padrões, nunca a um estado sem limites. Não reduza as cotas em produção sem avaliar capacidade e custo.
+
 ## Allowlist de aplicativos
 
 Cada entrada possui `id`, `name`, `executablePath`, `allowedArgumentSets`, `requiresApproval` e `enabled`. O caminho deve ser completo, em unidade local e terminar em `.exe`. Argumentos são comparações exatas; `[[]]` permite somente a chamada sem argumentos.
@@ -116,6 +122,6 @@ npm run test:e2e
 npm run build
 ```
 
-O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, dez ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência, limite de comandos, fragmentação Unicode e arquivos de exatamente 1 MiB. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
+O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, dez ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência, limite de comandos, fragmentação Unicode, arquivos de exatamente 1 MiB, identidade, capacidades, cotas e expiração por alarm. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
 
 Para validar o produto completo, siga o [Roteiro de aceite](acceptance.md).

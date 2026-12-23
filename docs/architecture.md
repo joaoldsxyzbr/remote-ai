@@ -54,4 +54,6 @@ O handshake `hello` contém aplicativos, operações e roots. O Windows é a aut
 
 Cada dispositivo possui um Durable Object próprio. Estados de comando expiram após 24 horas. A presença exige WebSocket e heartbeat nos últimos 45 segundos. O limite é de 30 novos comandos por minuto por dispositivo.
 
+As mutações são serializadas por dispositivo. Um índice controla 256 requisições, 32 pendências e 64 MiB de payloads; um alarm remove expirados e `usage` expõe somente os totais. Os processadores Windows usam caches de 1.024 IDs e 16 pendências, e a auditoria mantém 90 dias ou 100.000 entradas.
+
 O corpo MCP e as mensagens WebSocket têm teto interno de 6.356.992 bytes, suficiente para 1 MiB de arquivo mais metadados e escapamento JSON. Valores grandes são armazenados em blocos de 16.000 caracteres UTF-16, preservando pares surrogate, com no máximo 1.024 blocos. O limite por arquivo e todas as proteções de caminho são reaplicados no Windows durante a execução.

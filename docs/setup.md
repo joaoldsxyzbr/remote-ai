@@ -60,9 +60,13 @@ A URL pública terá o formato `https://<worker>.<conta>.workers.dev`.
 Use o artefato `remote-ai-win-x64` publicado pelo CI ou compile localmente:
 
 ```powershell
-dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output artifacts/win-x64
+dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=true --output artifacts/win-x64
 Compress-Archive -Path artifacts/win-x64/* -DestinationPath artifacts/remote-ai-win-x64.zip -Force
+$hash = (Get-FileHash artifacts/remote-ai-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  remote-ai-win-x64.zip" | Set-Content artifacts/remote-ai-win-x64.zip.sha256 -Encoding ascii -NoNewline
 ```
+
+O publish local também deve conter somente `RemoteAi.Windows.exe`; o CI bloqueia qualquer arquivo adicional e gera build info e notas junto com o hash.
 
 Extraia o ZIP e execute `RemoteAi.Windows.exe`. Preencha na primeira execução:
 
@@ -112,9 +116,10 @@ Cada entrada possui `id`, `name`, `executablePath`, `allowedArgumentSets`, `requ
 ## Desenvolvimento
 
 ```bash
-dotnet test tests/RemoteAi.Core.Tests/RemoteAi.Core.Tests.csproj --configuration Release
-dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release
-dotnet build remote-ai.sln --configuration Release
+dotnet restore remote-ai.sln --locked-mode
+dotnet build remote-ai.sln --configuration Release --no-restore
+dotnet test tests/RemoteAi.Core.Tests/RemoteAi.Core.Tests.csproj --configuration Release --no-restore
+dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release --no-restore
 cd worker
 npx --yes npm@12.2.3 ci
 npx --yes npm@12.2.3 audit --audit-level=high
@@ -125,5 +130,17 @@ npm run build
 ```
 
 O comando `npm run test:e2e` inicia o Wrangler automaticamente em `127.0.0.1`, com porta livre e credenciais únicas sintéticas. A suíte usa o cliente MCP oficial e um agente Windows simulado para cobrir autenticação, dez ferramentas, presença, aprovação, negação, allowlist, reconexão, idempotência, limite de comandos, fragmentação Unicode, arquivos de exatamente 1 MiB, identidade, capacidades, cotas e expiração por alarm. Os processos e o `.dev.vars` temporário são removidos ao final. Nunca execute essa suíte contra um Worker de produção.
+
+No Windows, a partir do diretório `worker`, o E2E com o agente real usa o harness de teste, handlers e transporte reais, e somente aprovação sintética:
+
+```powershell
+cd ..
+dotnet publish tests/RemoteAi.AgentHarness/RemoteAi.AgentHarness.csproj --configuration Release --output artifacts/agent-harness --no-restore
+cd worker
+$env:REMOTE_AI_AGENT_HARNESS = (Resolve-Path ..\artifacts\agent-harness\RemoteAi.AgentHarness.exe)
+npm run test:real-agent
+```
+
+Essa suíte também usa somente `127.0.0.1`, portas livres e tokens aleatórios. Ela cria um processo harness com `--sleep` e o encerra pelo PID identificado; sem a variável de ambiente, o script fica pulado. O harness não faz parte do pacote de produção.
 
 Para validar o produto completo, siga o [Roteiro de aceite](acceptance.md).

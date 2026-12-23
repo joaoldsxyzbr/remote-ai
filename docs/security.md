@@ -32,7 +32,7 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 
 - As roots começam vazias e somente são alteradas pela interface local; o máximo é 20.
 - Não são aceitas roots de unidade, UNC, Windows, `Program Files`, `ProgramData`, pasta de dados do Remote AI ou reparse points.
-- Todo caminho é normalizado e precisa permanecer dentro de uma root permitida. Traversal, alternate data streams e reparse points são bloqueados.
+- Todo caminho é normalizado e precisa permanecer dentro de uma root permitida. Traversal, alternate data streams, reparse points e segmentos com espaço/ponto final ambíguo são bloqueados.
 - A validação ocorre antes da aprovação e novamente durante a execução.
 - São bloqueados segmentos `.git` e `.ssh`; nomes `.env`, `.env.*`, `id_rsa`, `id_dsa`, `id_ed25519`, `agent-credential.json`, `audit.db`, `apps.json`, `files.json`, `ntuser.dat` e `sam`; e extensões `.pem`, `.key`, `.pfx`, `.p12`, `.kdbx` e `.keystore`.
 - A listagem omite entradas sensíveis e reparse points, retorna no máximo 200 itens e informa truncamento.
@@ -50,6 +50,13 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - Um índice e um alarm removem registros expirados. `list_allowed_apps` expõe somente contadores agregados em `usage`, sem argumentos ou conteúdo.
 - Os processadores Windows limitam 1.024 IDs e 16 pendências cada; tarefas concluídas expiram após 24 horas e pendências não são apagadas pela limpeza.
 - A auditoria local mantém no máximo 100.000 entradas e 90 dias de retenção.
+
+## Supply chain e entrega
+
+- npm e NuGet usam lockfiles; build e testes exigem locked mode, e o publish win-x64 possui lockfiles próprios para RID e ferramentas implícitas do SDK.
+- `npm audit` e NuGet Audit bloqueiam vulnerabilidades high/critical; Gitleaks, Dependency Review, Dependabot e CodeQL complementam a verificação.
+- O publish remove símbolos e o CI só aceita um pacote com exatamente `RemoteAi.Windows.exe` no diretório e no ZIP.
+- Toda entrega contém versão, commit/run, notas e SHA-256; divergência de hash ou procedência impede a instalação.
 
 ## Operação segura
 

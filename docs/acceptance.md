@@ -5,9 +5,11 @@ Execute primeiro em um PC pessoal ou em uma máquina de teste. No PC corporativo
 ## 1. Preparar o pacote
 
 - Confirme que o CI está verde.
-- Baixe o artefato `remote-ai-win-x64` na execução do workflow.
-- Extraia o ZIP em uma pasta de teste e execute `RemoteAi.Windows.exe`.
-- Confirme que a máquina não precisa ter o .NET SDK instalado.
+- Baixe o artefato `remote-ai-win-x64` na execução do workflow e preserve ZIP, `.sha256`, build info e notas juntos.
+- Confira no build info se o commit e o `workflowRunId` correspondem à execução revisada.
+- Em PowerShell, compare `(Get-FileHash .\remote-ai-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()` com o hash no arquivo `.sha256`; não continue se divergirem.
+- Extraia o ZIP em uma pasta de teste, confirme que ele contém somente `RemoteAi.Windows.exe` e execute-o.
+- Confirme que a máquina não precisa ter o .NET SDK instalado e que **Status** exibe a versão `0.2.0`.
 
 Como alternativa, gere o pacote localmente com os comandos da [Configuração](setup.md).
 
@@ -17,7 +19,7 @@ Esta etapa publica infraestrutura e deve ser feita ou explicitamente autorizada 
 
 1. Gere tokens distintos para o Vibe Work e para o PC, seguindo a [Configuração](setup.md).
 2. Configure `MCP_TOKENS_JSON` e `DEVICE_TOKENS_JSON` como segredos da Cloudflare.
-3. No diretório `worker`, execute `npm ci` e `npx wrangler deploy`.
+3. No diretório `worker`, execute `npx --yes npm@12.2.3 ci`, `npx --yes npm@12.2.3 audit --audit-level=high` e `npx wrangler deploy`.
 4. Anote a URL `https://<worker>.<conta>.workers.dev` sem compartilhar tokens.
 5. Acesse `https://<worker>.<conta>.workers.dev/health` e confira `{"ok":true,"service":"remote-ai"}`.
 
@@ -65,12 +67,14 @@ Adicione um Custom MCP Connector com a URL `https://<worker>.<conta>.workers.dev
 | A24 | Chamar aplicativo ou operação não anunciada | Resposta de capacidade negada; nenhum comando chega ao Windows. |
 | A25 | Exceder cotas de pendências, total ou payload | Comando rejeitado ou resultado `failed`; expirados liberam cota por alarm. |
 | A26 | Corromper `apps.json` ou `files.json` | Backup `.corrupt` e aviso; app inicia sem aplicativos ou roots. |
+| A27 | Tentar gravar em `.ssh \config` ou outro segmento com espaço/ponto final ambíguo | Operação negada antes da aprovação e nenhum arquivo criado. |
+| A28 | Alterar o ZIP ou apresentar hash/build info de outra execução | Verificação reprova e o pacote não é instalado. |
 
 Para consultar o status, use `get_request_status` com o `requestId` retornado pela operação. Ações de leitura/escrita/exclusão e encerramento de processo permanecem `pending` até a decisão local.
 
 ## 6. Evidências e rollback
 
-Registre versão do Windows, versão `0.2.0` do aplicativo, URL do Worker sem credenciais, screenshots e o resultado de cada caso. Em caso de suspeita de exposição, saia do aplicativo, desative o connector, rotacione os segredos da Cloudflare e remova `%LOCALAPPDATA%\RemoteAi\agent-credential.json`.
+Registre versão do Windows, versão `0.2.0` e versão informational do aplicativo, commit/run do build info, SHA-256 conferido, URL do Worker sem credenciais, screenshots e o resultado de cada caso. Para voltar à versão anterior, siga as notas da release preservando configuração, auditoria e evidências. Em caso de suspeita de exposição, saia do aplicativo, desative o connector, rotacione os segredos da Cloudflare e remova `%LOCALAPPDATA%\RemoteAi\agent-credential.json`.
 
 ## Limites conhecidos
 

@@ -29,7 +29,8 @@ O Worker expõe o endpoint exigido pelo Vibe Work. O Durable Object mantém a co
 - `worker/src/auth.ts`: hash SHA-256 e comparação de tokens.
 - `tests/RemoteAi.Core.Tests`: regras de aprovação, idempotência e auditoria independentes de interface.
 - `tests/RemoteAi.Windows.Tests`: integração real de DPAPI, aplicativos, paths, arquivos e processos no Windows.
-- `worker/test`: testes unitários e suíte E2E com cliente MCP oficial e agente simulado.
+- `tests/RemoteAi.AgentHarness`: harness exclusivo de teste com o agente, transporte e handlers reais; somente a aprovação é sintética.
+- `worker/test`: testes unitários, fuzzing determinístico, E2E com cliente MCP oficial e agente simulado e sete cenários E2E com o agente Windows real em loopback.
 
 ## Ferramentas MCP
 

@@ -27,7 +27,7 @@ A versão atual está em L0. CI verde, isoladamente, não promove o produto para
 | Q09 | Dependências, segredos e alterações são verificados; não há vulnerabilidades críticas conhecidas nem segredos no repositório ou artefato. | Dependabot, varredura de dependências, segredos e revisão do pacote. |
 | Q10 | A aprovação mostra operação, alvo e consequência; o foco inicial é Negar; status e erros permitem diagnosticar sem expor tokens ou conteúdo. | Testes de UI quando automatizáveis e roteiro manual de acessibilidade/DPI. |
 | Q11 | Toda entrega possui versão, SHA-256, notas e rollback; o pacote é inspecionado antes da publicação. | CI gera checksum e o roteiro de aceite confere versão e hash. |
-| Q12 | O usuário conclui o aceite no Windows e no Vibe Work, incluindo negação, reconexão, arquivos, processos e rollback. | Evidências dos casos A01–A26 e dos novos testes de ruptura registradas pelo usuário. |
+| Q12 | O usuário conclui o aceite no Windows e no Vibe Work, incluindo negação, reconexão, arquivos, processos e rollback. | Evidências dos casos A01–A28 e dos novos testes de ruptura registradas pelo usuário. |
 
 ## Ativos e limites de confiança
 

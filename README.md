@@ -33,14 +33,14 @@ As pastas de arquivos começam vazias. Não há shell arbitrário, acesso fora d
 
 O Worker visualiza comandos, metadados e conteúdo dos arquivos liberados; não há criptografia de ponta a ponta.
 
-Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [Contrato de qualidade](docs/quality.md), [Configuração](docs/setup.md) e [Roteiro de aceite](docs/acceptance.md).
+Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [Contrato de qualidade](docs/quality.md), [Configuração](docs/setup.md), [Roteiro de aceite](docs/acceptance.md) e [Notas da versão 0.2.0](docs/releases/v0.2.0.md).
 
 ## Desenvolvimento
 
 - Aplicativo e núcleo: .NET 8.
 - Worker: TypeScript, Node.js 22, Wrangler e Durable Objects.
 - CI: testes do núcleo, integração real no Windows, testes do Worker e cenários E2E.
-- Artefato `remote-ai-win-x64`: pacote Windows autocontido para teste, sem exigir .NET SDK.
+- Artefato `remote-ai-win-x64`: pacote Windows autocontido para teste, sem exigir .NET SDK, acompanhado de SHA-256, build info e notas de release.
 - Nenhum job de CI publica o Worker ou altera infraestrutura.
 
 ## Estado

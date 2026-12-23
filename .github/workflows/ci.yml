@@ -38,14 +38,58 @@ jobs:
       - run: dotnet restore remote-ai.sln --locked-mode
       - run: dotnet build remote-ai.sln --configuration Release --no-restore
       - run: dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release --no-restore
+      - name: Gerar lockfiles de publicação para revisão
+        run: dotnet restore src/RemoteAi.Windows/RemoteAi.Windows.csproj --runtime win-x64 -p:NuGetLockFilePath=packages.publish.lock.json --force-evaluate
+      - name: Publicar lockfiles de publicação
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-publish-lockfiles
+          path: src/*/packages.publish.lock.json
+          if-no-files-found: error
       - name: Publicar pacote Windows
-        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output artifacts/win-x64 -p:RestoreLockedMode=true
+        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:InformationalVersion="0.2.0+$env:GITHUB_SHA" -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=true --output artifacts/win-x64
+      - name: Inspecionar arquivos do pacote
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem artifacts/win-x64 -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne "RemoteAi.Windows.exe") {
+            throw "Pacote inesperado: $($files.Name -join ', ')"
+          }
       - name: Compactar pacote Windows
         run: Compress-Archive -Path artifacts/win-x64/* -DestinationPath artifacts/remote-ai-win-x64.zip -Force
+      - name: Validar ZIP e gerar evidências
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = "artifacts/remote-ai-win-x64.zip"
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -ne "RemoteAi.Windows.exe") {
+              throw "ZIP com conteúdo inesperado."
+            }
+          } finally {
+            $archive.Dispose()
+          }
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  remote-ai-win-x64.zip" | Set-Content -Path artifacts/remote-ai-win-x64.zip.sha256 -Encoding ascii -NoNewline
+          $build = [PSCustomObject]@{
+            version = "0.2.0"
+            informationalVersion = "0.2.0+$env:GITHUB_SHA"
+            commit = $env:GITHUB_SHA
+            workflowRunId = $env:GITHUB_RUN_ID
+            workflowRunUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          }
+          $build | ConvertTo-Json | Set-Content -Path artifacts/remote-ai-win-x64-build.json -Encoding utf8
+          Copy-Item docs/releases/v0.2.0.md artifacts/remote-ai-win-x64-release-notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: remote-ai-win-x64
-          path: artifacts/remote-ai-win-x64.zip
+          path: |
+            artifacts/remote-ai-win-x64.zip
+            artifacts/remote-ai-win-x64.zip.sha256
+            artifacts/remote-ai-win-x64-build.json
+            artifacts/remote-ai-win-x64-release-notes.md
+          if-no-files-found: error
 
   real-agent:
     name: real-agent

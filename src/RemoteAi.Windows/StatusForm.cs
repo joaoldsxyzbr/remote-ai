@@ -62,7 +62,7 @@ internal sealed class StatusForm : Form
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Primary };
         var title = new Label
         {
-            Text = "Remote AI",
+            Text = $"Remote AI {ProductInfo.Version}",
             Font = UiTheme.Title,
             ForeColor = Color.White,
             Dock = DockStyle.Left,

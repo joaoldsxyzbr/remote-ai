@@ -96,6 +96,25 @@ describe("Remote AI quotas E2E", { concurrency: 1, timeout: 120000 }, () => {
     assert.equal(agent.commandsFor(firstId), 1);
   });
 
+  it("marca pendência expirada como failed sem apagar o registro", async () => {
+    await waitForUsageCount(0, 12000);
+    const requestId = randomUUID();
+    const accepted = await openApp([], requestId);
+    assert.equal(accepted.payload.status, "pending");
+
+    const failed = await waitForStatus(requestId, "failed", 15000);
+    assert.match(failed.message, /expirada/i);
+    const presence = await callTool("list_allowed_apps");
+    assert.equal(presence.usage.count, 1);
+    assert.equal(presence.usage.pending, 0);
+
+    const secondId = randomUUID();
+    const second = await openApp([], secondId);
+    assert.equal(second.payload.status, "pending");
+    agent.complete(secondId, "succeeded", "Concluído.");
+    await waitForStatus(secondId, "succeeded");
+  });
+
   it("expira registros por alarm e libera a cota", async () => {
     await waitForUsageCount(0, 12000);
 
@@ -187,9 +206,10 @@ async function callTool(name, args = {}) {
   return JSON.parse(content.text);
 }
 
-async function waitForStatus(requestId, expected) {
+async function waitForStatus(requestId, expected, timeoutMs = 5000) {
   let latest;
-  for (let attempt = 0; attempt < 50; attempt++) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     latest = await callTool("get_request_status", { requestId });
     if (latest.status === expected) {
       return latest;

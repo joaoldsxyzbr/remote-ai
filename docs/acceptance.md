@@ -65,7 +65,7 @@ Adicione um Custom MCP Connector com a URL `https://<worker>.<conta>.workers.dev
 | A22 | Ler e gravar um arquivo de exatamente 1 MiB | Operação concluída dentro do limite; acima disso é recusada. |
 | A23 | Enviar handshake com ID diferente da conexão autenticada | Socket rejeitado e nenhuma capacidade alterada. |
 | A24 | Chamar aplicativo ou operação não anunciada | Resposta de capacidade negada; nenhum comando chega ao Windows. |
-| A25 | Exceder cotas de pendências, total ou payload | Comando rejeitado ou resultado `failed`; expirados liberam cota por alarm. |
+| A25 | Exceder cotas de pendências, total ou payload | Comando rejeitado ou resultado `failed`; pendência expira como `failed` sem apagar o registro e concluídos expirados liberam cota por alarm. |
 | A26 | Corromper `apps.json` ou `files.json` | Backup `.corrupt` e aviso; app inicia sem aplicativos ou roots. |
 | A27 | Tentar gravar em `.ssh \config` ou outro segmento com espaço/ponto final ambíguo | Operação negada antes da aprovação e nenhum arquivo criado. |
 | A28 | Alterar o ZIP ou apresentar hash/build info de outra execução | Verificação reprova e o pacote não é instalado. |

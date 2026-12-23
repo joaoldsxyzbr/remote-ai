@@ -203,6 +203,9 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return Response.json(existing, { status: existing.status === "pending" ? 202 : 200 });
     }
     if (existing) {
+      if (existing.status === "pending") {
+        return Response.json(await this.expirePendingCommand(key, existing, now));
+      }
       await this.deleteCommand(key);
     }
 
@@ -279,6 +282,9 @@ export class DeviceDurableObject extends DurableObject<Env> {
       return Response.json({ error: "Requisição não encontrada" }, { status: 404 });
     }
     if (Date.now() - stored.updatedAt >= this.limits.requestTtlMs) {
+      if (stored.status === "pending") {
+        return Response.json(await this.expirePendingCommand(key, stored, Date.now()));
+      }
       await this.deleteCommand(key);
       return Response.json({ error: "Requisição expirada" }, { status: 404 });
     }
@@ -406,6 +412,17 @@ export class DeviceDurableObject extends DurableObject<Env> {
       usage.payloadBytes + incomingBytes <= this.limits.maxPayloadBytes;
   }
 
+  private async expirePendingCommand(key: string, stored: StoredCommand, now: number): Promise<StoredCommand> {
+    const failed: StoredCommand = {
+      ...stored,
+      status: "failed",
+      message: "Requisição expirada antes da conclusão.",
+      updatedAt: now
+    };
+    await this.writeResult(key, failed, null);
+    return failed;
+  }
+
   private async cleanupExpired(now: number): Promise<void> {
     for (const key of await this.getIndex()) {
       const stored = await this.ctx.storage.get<StoredCommand>(key);
@@ -414,7 +431,11 @@ export class DeviceDurableObject extends DurableObject<Env> {
         continue;
       }
       if (now - stored.updatedAt >= this.limits.requestTtlMs) {
-        await this.deleteCommand(key);
+        if (stored.status === "pending") {
+          await this.expirePendingCommand(key, stored, now);
+        } else {
+          await this.deleteCommand(key);
+        }
       }
     }
   }

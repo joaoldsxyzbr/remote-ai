@@ -53,7 +53,7 @@ O handshake `hello` contém aplicativos, operações e roots. O Windows é a aut
 
 ## Presença, expiração e transporte
 
-Cada dispositivo possui um Durable Object próprio. Estados de comando expiram após 24 horas. A presença exige WebSocket e heartbeat nos últimos 45 segundos. O limite é de 30 novos comandos por minuto por dispositivo.
+Cada dispositivo possui um Durable Object próprio. Estados concluídos expiram após 24 horas; pendências viram `failed` sem serem apagadas e são removidas somente em uma limpeza posterior. A presença exige WebSocket e heartbeat nos últimos 45 segundos. O limite é de 30 novos comandos por minuto por dispositivo.
 
 As mutações são serializadas por dispositivo. Um índice controla 256 requisições, 32 pendências e 64 MiB de payloads; um alarm remove expirados e `usage` expõe somente os totais. Os processadores Windows usam caches de 1.024 IDs e 16 pendências, e a auditoria mantém 90 dias ou 100.000 entradas.
 

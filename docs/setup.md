@@ -105,7 +105,7 @@ Consultas somente leitura aguardam o resultado por até 2 segundos no Worker. A�
 
 ## Limites operacionais
 
-Os padrões são 256 requisições armazenadas, 32 pendências, 64 MiB de payloads, TTL de 24 horas e limpeza a cada 15 minutos por dispositivo. `list_allowed_apps` retorna esses contadores em `usage`.
+Os padrões são 256 requisições armazenadas, 32 pendências, 64 MiB de payloads, TTL de 24 horas e limpeza a cada 15 minutos por dispositivo. Pendências expiram como `failed` sem apagar o registro; somente resultados concluídos/expirados são removidos na limpeza. `list_allowed_apps` retorna esses contadores em `usage`.
 
 Opcionalmente, `REMOTE_AI_LIMITS_JSON` permite ajustar `maxRequests`, `maxPending`, `maxPayloadBytes`, `requestTtlMs` e `cleanupIntervalMs` dentro de intervalos validados. Uma configuração inválida volta aos padrões, nunca a um estado sem limites. Não reduza as cotas em produção sem avaliar capacidade e custo.
 

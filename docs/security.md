@@ -47,7 +47,7 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - Valores grandes no Durable Object são divididos em blocos de 16.000 caracteres UTF-16, sem separar pares surrogate, com no máximo 1.024 blocos.
 - O limite por arquivo é aplicado no Windows; aceitar uma requisição no Worker não contorna as roots nem as validações locais.
 - O Durable Object limita 256 requisições, 32 pendências e 64 MiB de payloads por dispositivo. Excedente é rejeitado sem remover pendências; resultados que estourariam a cota marcam a operação como `failed`.
-- Um índice e um alarm removem registros expirados. `list_allowed_apps` expõe somente contadores agregados em `usage`, sem argumentos ou conteúdo.
+- Um índice e um alarm removem registros concluídos expirados. Pendências expiram como `failed`, preservando o registro e liberando somente a cota de pendência; uma limpeza posterior remove o resultado expirado. `list_allowed_apps` expõe somente contadores agregados em `usage`, sem argumentos ou conteúdo.
 - Os processadores Windows limitam 1.024 IDs e 16 pendências cada; tarefas concluídas expiram após 24 horas e pendências não são apagadas pela limpeza.
 - A auditoria local mantém no máximo 100.000 entradas e 90 dias de retenção.
 

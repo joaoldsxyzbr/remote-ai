@@ -97,6 +97,15 @@ internal static class FileHandleGuard
         }
     }
 
+    public static OpenedFile Inspect(
+        string path,
+        IReadOnlyList<string> roots,
+        bool allowRoot = false)
+    {
+        var fullPath = FilePathGuard.Resolve(path, roots, allowRoot);
+        return OpenNative(fullPath, roots, FileHandleKind.Inspect, allowRoot);
+    }
+
     public static OpenedFile Open(
         string path,
         IReadOnlyList<string> roots,

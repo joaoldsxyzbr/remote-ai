@@ -35,7 +35,7 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - Todo caminho é normalizado e precisa permanecer dentro de uma root permitida. Traversal, alternate data streams, reparse points e segmentos com espaço/ponto final ambíguo são bloqueados.
 - A validação ocorre antes da aprovação e novamente durante a execução.
 - São bloqueados segmentos `.git` e `.ssh`; nomes `.env`, `.env.*`, `id_rsa`, `id_dsa`, `id_ed25519`, `agent-credential.json`, `audit.db`, `apps.json`, `files.json`, `ntuser.dat` e `sam`; e extensões `.pem`, `.key`, `.pfx`, `.p12`, `.kdbx` e `.keystore`.
-- A listagem omite entradas sensíveis e reparse points, retorna no máximo 200 itens e informa truncamento.
+- A listagem omite entradas sensíveis e reparse points, valida cada entrada por handle antes de ler seus metadados, retorna no máximo 200 itens e informa truncamento.
 - Leitura e escrita aceitam somente UTF-8 válido e até 1 MiB por arquivo. A leitura efetiva também impõe o limite para evitar crescimento entre validação e execução.
 - A exclusão atinge somente um arquivo; não existe exclusão recursiva de diretórios.
 - A auditoria contém operação, caminho, decisão e mensagem, nunca o conteúdo dos arquivos.

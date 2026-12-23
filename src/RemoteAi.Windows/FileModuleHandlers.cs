@@ -141,13 +141,14 @@ internal sealed class ListDirectoryHandler : FileHandlerBase
             .ToArray();
         var items = entries.Take(200).Select(entry =>
         {
-            var isDirectory = Directory.Exists(entry);
+            using var inspected = FileHandleGuard.Inspect(entry, Roots);
+            var identity = inspected.Identity;
             return new
             {
-                name = Path.GetFileName(entry),
-                type = isDirectory ? "directory" : "file",
-                sizeBytes = isDirectory ? 0 : new FileInfo(entry).Length,
-                lastWriteTimeUtc = isDirectory ? Directory.GetLastWriteTimeUtc(entry) : File.GetLastWriteTimeUtc(entry)
+                name = Path.GetFileName(inspected.FullPath),
+                type = inspected.IsDirectory ? "directory" : "file",
+                sizeBytes = inspected.IsDirectory ? 0L : (((long)identity.FileSizeHigh << 32) | identity.FileSizeLow),
+                lastWriteTimeUtc = new DateTime(identity.LastWriteTimeUtcTicks, DateTimeKind.Utc)
             };
         }).ToArray();
         opened.ValidateCurrent(Roots, true);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RemoteAi.Windows;
 using Xunit;
 
@@ -27,6 +28,43 @@ public sealed class FileRootStoreTests
         store.Remove(root);
         Assert.Equal(2, changes);
         Assert.Empty(store.Roots);
+        Assert.Empty(new FileRootStore(data).Roots);
+    }
+
+    [Fact]
+    public void InvalidJsonStartsEmptyAndPreservesBackup()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var path = Path.Combine(data, "files.json");
+        const string original = "{invalid-json";
+        File.WriteAllText(path, original);
+
+        var store = new FileRootStore(data);
+
+        Assert.Empty(store.Roots);
+        Assert.NotNull(store.RecoveryWarning);
+        var backup = Assert.Single(Directory.GetFiles(data, "files.json.corrupt-*"));
+        Assert.Equal(original, File.ReadAllText(backup));
+        Assert.Empty(new FileRootStore(data).Roots);
+        Assert.Single(Directory.GetFiles(data, "files.json.corrupt-*"));
+    }
+
+    [Fact]
+    public void InvalidRootStartsEmptyAndPreservesBackup()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var path = Path.Combine(data, "files.json");
+        var original = JsonSerializer.Serialize(new { Roots = new[] { Path.GetPathRoot(data)! } });
+        File.WriteAllText(path, original);
+
+        var store = new FileRootStore(data);
+
+        Assert.Empty(store.Roots);
+        Assert.NotNull(store.RecoveryWarning);
+        var backup = Assert.Single(Directory.GetFiles(data, "files.json.corrupt-*"));
+        Assert.Equal(original, File.ReadAllText(backup));
         Assert.Empty(new FileRootStore(data).Roots);
     }
 

@@ -12,15 +12,27 @@ internal sealed class FileRootStore
 
     public event Action? Changed;
 
+    public string? RecoveryWarning { get; private set; }
+
     public FileRootStore(string dataDirectory)
     {
         _dataDirectory = dataDirectory;
         _path = Path.Combine(dataDirectory, "files.json");
-        if (File.Exists(_path))
+        Directory.CreateDirectory(dataDirectory);
+        if (!File.Exists(_path))
+        {
+            return;
+        }
+
+        try
         {
             var document = JsonSerializer.Deserialize<RootDocument>(File.ReadAllText(_path))
                 ?? throw new InvalidDataException("Configuração de pastas inválida.");
             Save(document.Roots ?? []);
+        }
+        catch (Exception exception) when (IsRecoveryError(exception))
+        {
+            Recover(exception);
         }
     }
 
@@ -70,6 +82,40 @@ internal sealed class FileRootStore
             _roots = validated;
         }
         Changed?.Invoke();
+    }
+
+    private void Recover(Exception exception)
+    {
+        string backupPath;
+        try
+        {
+            backupPath = Path.Combine(
+                _dataDirectory,
+                $"files.json.corrupt-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}");
+            File.Copy(_path, backupPath);
+        }
+        catch (Exception backupException) when (IsRecoveryError(backupException))
+        {
+            _roots = [];
+            RecoveryWarning = $"Configuração de pastas inválida e backup falhou: {backupException.Message} Nenhuma pasta foi liberada.";
+            return;
+        }
+
+        try
+        {
+            Save([]);
+            RecoveryWarning = $"Configuração de pastas inválida preservada em {Path.GetFileName(backupPath)}; nenhuma pasta foi liberada. Detalhe: {exception.Message}";
+        }
+        catch (Exception saveException) when (IsRecoveryError(saveException))
+        {
+            _roots = [];
+            RecoveryWarning = $"Configuração de pastas inválida preservada em {Path.GetFileName(backupPath)}, mas a limpeza falhou: {saveException.Message} Nenhuma pasta foi liberada.";
+        }
+    }
+
+    private static bool IsRecoveryError(Exception exception)
+    {
+        return exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
     }
 
     private sealed class RootDocument

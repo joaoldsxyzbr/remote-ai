@@ -17,6 +17,12 @@ public sealed class AllowlistLoaderTests
     }
 
     [Fact]
+    public void AcceptsEmptyConfigurationAsRestrictive()
+    {
+        Assert.Empty(AllowlistLoader.Parse("{\"apps\":[]}"));
+    }
+
+    [Fact]
     public void RejectsDuplicateIds()
     {
         var json = TestData.ValidJson.Replace("\"id\": \"calc\"", "\"id\": \"notepad\"");

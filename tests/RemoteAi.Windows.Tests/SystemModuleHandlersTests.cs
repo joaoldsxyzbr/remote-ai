@@ -100,6 +100,20 @@ public sealed class SystemModuleHandlersTests
     }
 
     [Fact]
+    public void StopProcessRejectsChangedProcessIdentity()
+    {
+        var expected = new ProcessIdentity(123, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        StopProcessHandler.EnsureIdentityMatches(expected, expected);
+        Assert.Throws<UnauthorizedAccessException>(() => StopProcessHandler.EnsureIdentityMatches(
+            expected,
+            expected with { StartTimeUtc = expected.StartTimeUtc.AddTicks(1) }));
+        Assert.Throws<UnauthorizedAccessException>(() => StopProcessHandler.EnsureIdentityMatches(
+            expected,
+            expected with { Id = 456 }));
+    }
+
+    [Fact]
     public async Task StopProcessRequiresApprovalAndStopsRealNotepad()
     {
         var handler = new StopProcessHandler();
@@ -107,6 +121,11 @@ public sealed class SystemModuleHandlersTests
         using var process = Process.Start(new ProcessStartInfo(notepadPath) { UseShellExecute = false })!;
         try
         {
+            var unvalidatedRequest = Request(process.Id.ToString());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                handler.ExecuteAsync(unvalidatedRequest, CancellationToken.None));
+            Assert.False(process.HasExited);
+
             var request = Request(process.Id.ToString());
             var validation = await handler.ValidateAsync(request, CancellationToken.None);
             Assert.True(validation.Success);

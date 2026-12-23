@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using RemoteAi.Core;
@@ -87,15 +88,19 @@ internal sealed class StopProcessHandler : IModuleHandler
         "remoteai",
         "remoteai.windows"
     };
+    private readonly ConditionalWeakTable<ModuleRequest, ProcessIdentity> _identities = new();
 
     public string Operation => "stop_process";
 
     public Task<ModuleValidationResult> ValidateAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
+        _identities.Remove(request);
         var argument = request.Arguments.Count == 1 ? request.Arguments[0] : null;
         try
         {
             using var process = GetAllowedProcess(argument);
+            var identity = new ProcessIdentity(process.Id, process.StartTime.ToUniversalTime());
+            _identities.Add(request, identity);
             return Task.FromResult(new ModuleValidationResult(
                 true,
                 null,
@@ -104,8 +109,13 @@ internal sealed class StopProcessHandler : IModuleHandler
                     request.RequestId,
                     Operation,
                     $"{process.ProcessName} (PID {process.Id})",
-                    new[] { "Encerramento do processo.", "A ação não encerra a árvore de processos." }),
-                JsonSerializer.Serialize(new[] { process.Id.ToString() })));
+                    new[]
+                    {
+                        $"Iniciado em {identity.StartTimeUtc:O}.",
+                        "Encerramento do processo.",
+                        "A ação não encerra a árvore de processos."
+                    }),
+                JsonSerializer.Serialize(new[] { process.Id.ToString(), identity.StartTimeUtc.ToString("O") })));
         }
         catch (Exception exception) when (IsProcessError(exception))
         {
@@ -116,12 +126,32 @@ internal sealed class StopProcessHandler : IModuleHandler
     public async Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
         var argument = request.Arguments.Count == 1 ? request.Arguments[0] : null;
-        var process = GetAllowedProcess(argument);
-        using (process)
+        try
         {
-            process.Kill();
-            await process.WaitForExitAsync(cancellationToken);
-            return new ModuleExecutionResult("Processo encerrado.", new { processId = process.Id, stopped = true });
+            var process = GetAllowedProcess(argument);
+            using (process)
+            {
+                if (!_identities.TryGetValue(request, out var expected))
+                {
+                    throw new UnauthorizedAccessException("A identidade do processo não foi validada.");
+                }
+                EnsureIdentityMatches(expected, new ProcessIdentity(process.Id, process.StartTime.ToUniversalTime()));
+                process.Kill();
+                await process.WaitForExitAsync(cancellationToken);
+                return new ModuleExecutionResult("Processo encerrado.", new { processId = process.Id, stopped = true });
+            }
+        }
+        finally
+        {
+            _identities.Remove(request);
+        }
+    }
+
+    internal static void EnsureIdentityMatches(ProcessIdentity expected, ProcessIdentity actual)
+    {
+        if (expected.Id != actual.Id || expected.StartTimeUtc != actual.StartTimeUtc)
+        {
+            throw new UnauthorizedAccessException("A identidade do processo mudou após a aprovação.");
         }
     }
 
@@ -172,6 +202,8 @@ internal sealed class StopProcessHandler : IModuleHandler
         return exception is InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or Win32Exception;
     }
 }
+
+internal sealed record ProcessIdentity(int Id, DateTime StartTimeUtc);
 
 internal static class WindowsSystemInfo
 {

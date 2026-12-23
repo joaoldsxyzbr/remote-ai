@@ -30,9 +30,9 @@ public static partial class AllowlistLoader
             throw new InvalidDataException("A allowlist contém JSON inválido.", exception);
         }
 
-        if (document?.Apps is null || document.Apps.Count == 0)
+        if (document?.Apps is null)
         {
-            throw new InvalidDataException("A allowlist deve conter ao menos um aplicativo.");
+            throw new InvalidDataException("A allowlist deve conter uma lista de aplicativos.");
         }
 
         var apps = new List<AppDefinition>();

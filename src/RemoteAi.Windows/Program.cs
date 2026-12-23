@@ -16,13 +16,21 @@ internal static class Program
         try
         {
             var allowlistPath = Path.Combine(dataDirectory, "apps.json");
-            if (!File.Exists(allowlistPath))
-            {
-                File.WriteAllText(allowlistPath, DefaultAllowlist.CreateJson());
-            }
-
-            var catalog = new AppCatalog(AllowlistLoader.Load(allowlistPath));
+            var allowlist = AllowlistStore.Load(allowlistPath);
+            var catalog = allowlist.Catalog;
             var rootStore = new FileRootStore(dataDirectory);
+            var warnings = new[] { allowlist.RecoveryWarning, rootStore.RecoveryWarning }
+                .Where(warning => !string.IsNullOrWhiteSpace(warning))
+                .Select(warning => warning!)
+                .ToArray();
+            if (warnings.Length > 0)
+            {
+                MessageBox.Show(
+                    string.Join(Environment.NewLine, warnings),
+                    "Remote AI — recuperação segura",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
             audit = new SqliteAuditLog($"Data Source={Path.Combine(dataDirectory, "audit.db")}");
             audit.InitializeAsync().GetAwaiter().GetResult();
             var credentialStore = new DpapiCredentialStore(dataDirectory);

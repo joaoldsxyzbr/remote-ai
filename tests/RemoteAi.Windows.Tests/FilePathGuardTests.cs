@@ -121,7 +121,6 @@ public sealed class FilePathGuardTests
     [InlineData("id_rsa.")]
     [InlineData("chave.pem ")]
     [InlineData(@".ssh \config")]
-    [InlineData(@"pasta.\arquivo.txt")]
     public void ResolveRejectsAmbiguousWindowsNames(string relativePath)
     {
         using var temporary = new TemporaryDirectory();

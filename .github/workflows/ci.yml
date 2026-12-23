@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,6 +36,14 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build remote-ai.sln --configuration Release
       - run: dotnet test tests/RemoteAi.Windows.Tests/RemoteAi.Windows.Tests.csproj --configuration Release
+      - name: Publicar lockfiles NuGet para revisão
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-lockfiles
+          path: |
+            src/*/packages.lock.json
+            tests/*/packages.lock.json
+          if-no-files-found: error
       - name: Publicar pacote Windows
         run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output artifacts/win-x64
       - name: Compactar pacote Windows
@@ -65,3 +74,24 @@ jobs:
       - run: npm test
       - run: npm run test:e2e
       - run: npm run build
+
+  dependency-review:
+    name: dependency-review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

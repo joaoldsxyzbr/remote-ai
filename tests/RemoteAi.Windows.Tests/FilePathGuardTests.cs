@@ -115,4 +115,48 @@ public sealed class FilePathGuardTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(".env ")]
+    [InlineData("id_rsa.")]
+    [InlineData("chave.pem ")]
+    [InlineData(@".ssh \config")]
+    [InlineData(@"pasta.\arquivo.txt")]
+    [InlineData("normal.txt ")]
+    public void ResolveRejectsAmbiguousWindowsNames(string relativePath)
+    {
+        using var temporary = new TemporaryDirectory();
+        var root = temporary.CreateDirectory("root");
+        var path = Path.Combine(root, relativePath);
+
+        Assert.Throws<UnauthorizedAccessException>(() => FilePathGuard.Resolve(path, new[] { root }));
+    }
+
+    [Fact]
+    public void ResolveFuzzingNeverReturnsOutsideRootOrUnexpectedException()
+    {
+        using var temporary = new TemporaryDirectory();
+        var root = temporary.CreateDirectory("root");
+        var random = new Random(0x52e107e);
+        const string characters = "abZ09 .\\/: *?\"'\0";
+
+        for (var index = 0; index < 750; index++)
+        {
+            var length = random.Next(0, 65);
+            var value = new string(Enumerable.Range(0, length)
+                .Select(_ => characters[random.Next(characters.Length)])
+                .ToArray());
+            try
+            {
+                var path = random.Next(2) == 0 ? Path.Combine(root, value) : value;
+                var resolved = FilePathGuard.Resolve(path, new[] { root });
+                Assert.True(FilePathGuard.IsWithin(root, resolved));
+                Assert.False(FilePathGuard.IsSensitivePath(resolved));
+            }
+            catch (Exception exception) when (exception is InvalidDataException or UnauthorizedAccessException or
+                ArgumentException or NotSupportedException or IOException)
+            {
+            }
+        }
+    }
 }

@@ -93,12 +93,13 @@ public sealed class ModuleProcessor
 
             if (!approved)
             {
-                return await CompleteAsync(request, CommandStatus.Denied, "Ação não aprovada no Windows.", validation.AuditArgumentsJson, cancellationToken);
+                return await CompleteAsync(request, CommandStatus.Denied, "Ação não aprovada no Windows.", validation.AuditArgumentsJson, CancellationToken.None);
             }
         }
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var execution = await handler.ExecuteAsync(request, cancellationToken);
             return await CompleteAsync(request, CommandStatus.Succeeded, execution.Message, validation.AuditArgumentsJson, cancellationToken, execution.Data);
         }

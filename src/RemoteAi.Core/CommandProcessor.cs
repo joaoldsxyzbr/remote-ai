@@ -78,12 +78,13 @@ public sealed class CommandProcessor
 
             if (!approved)
             {
-                return await CompleteAsync(request, CommandStatus.Denied, "Ação não aprovada no Windows.", cancellationToken);
+                return await CompleteAsync(request, CommandStatus.Denied, "Ação não aprovada no Windows.", CancellationToken.None);
             }
         }
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await _executor.ExecuteAsync(app, request.Arguments, cancellationToken);
             return await CompleteAsync(request, CommandStatus.Succeeded, "Aplicativo aberto.", cancellationToken);
         }

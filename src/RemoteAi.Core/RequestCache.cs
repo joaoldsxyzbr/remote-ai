@@ -11,7 +11,7 @@ public sealed class RequestCache<TResult> where TResult : class
 
     public RequestCache(
         int maxEntries = 1024,
-        int maxPending = 16,
+        int? maxPending = null,
         TimeSpan? ttl = null,
         TimeProvider? timeProvider = null)
     {
@@ -19,13 +19,14 @@ public sealed class RequestCache<TResult> where TResult : class
         {
             throw new ArgumentOutOfRangeException(nameof(maxEntries));
         }
-        if (maxPending <= 0 || maxPending > maxEntries)
+        var pendingLimit = maxPending ?? Math.Min(16, maxEntries);
+        if (pendingLimit <= 0 || pendingLimit > maxEntries)
         {
             throw new ArgumentOutOfRangeException(nameof(maxPending));
         }
 
         _maxEntries = maxEntries;
-        _maxPending = maxPending;
+        _maxPending = pendingLimit;
         _ttl = ttl ?? TimeSpan.FromHours(24);
         if (_ttl <= TimeSpan.Zero)
         {

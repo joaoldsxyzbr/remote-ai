@@ -7,7 +7,7 @@ namespace RemoteAi.Windows.Tests;
 public sealed class RemoteAiAgentTests
 {
     [Fact]
-    public void StartIsIdempotentAndDisposeCancelsRun()
+    public async Task StartIsIdempotentAndDisposeCancelsRun()
     {
         var agent = new RemoteAiAgent(
             new AgentCredential("pc-teste", new string('a', 64), "wss://127.0.0.1:1/agent"),
@@ -22,6 +22,8 @@ public sealed class RemoteAiAgentTests
         Assert.Same(run!, agent.RunTask!);
         agent.Dispose();
         agent.Dispose();
-        Assert.True(run!.Wait(TimeSpan.FromSeconds(5)));
+        var completed = await Task.WhenAny(run!, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(run!, completed);
+        await run!;
     }
 }

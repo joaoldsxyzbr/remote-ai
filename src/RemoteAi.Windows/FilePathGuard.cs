@@ -100,7 +100,9 @@ internal static class FilePathGuard
     public static bool IsSensitivePath(string path)
     {
         var segments = path.Split('\\', '/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Any(segment => segment.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+        if (segments.Any(segment => segment.EndsWith(" ", StringComparison.Ordinal) ||
+            segment.EndsWith(".", StringComparison.Ordinal) ||
+            segment.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
             segment.Equals(".ssh", StringComparison.OrdinalIgnoreCase) ||
             SensitiveNames.Contains(segment) ||
             segment.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)))

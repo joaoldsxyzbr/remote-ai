@@ -67,6 +67,28 @@ public sealed class FileModuleHandlersTests
     }
 
     [Fact]
+    public async Task WritesAndReadsEmptyFile()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var store = CreateStore(data, root);
+        var path = Path.Combine(root, "vazio.txt");
+        var write = new WriteFileHandler(store);
+        var writeRequest = Request(path, "");
+        Assert.True((await write.ValidateAsync(writeRequest, CancellationToken.None)).Success);
+
+        await write.ExecuteAsync(writeRequest, CancellationToken.None);
+        Assert.Equal(0, new FileInfo(path).Length);
+
+        var read = new ReadFileHandler(store);
+        var readRequest = Request(path);
+        Assert.True((await read.ValidateAsync(readRequest, CancellationToken.None)).Success);
+        var result = Data(await read.ExecuteAsync(readRequest, CancellationToken.None));
+        Assert.Equal("", result.GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task EmptyRootsDenyEveryFileOperation()
     {
         using var temporary = new TemporaryDirectory();
@@ -119,7 +141,7 @@ public sealed class FileModuleHandlersTests
         File.WriteAllBytes(oversizedPath, new byte[1048577]);
         var oversizedRead = Request(oversizedPath);
         Assert.False((await read.ValidateAsync(oversizedRead, CancellationToken.None)).Success);
-        await Assert.ThrowsAsync<InvalidDataException>(() => read.ExecuteAsync(oversizedRead, CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => read.ExecuteAsync(oversizedRead, CancellationToken.None));
 
         var invalidUtf8Path = Path.Combine(root, "invalido.txt");
         File.WriteAllBytes(invalidUtf8Path, new byte[] { 0xF0, 0x28, 0x8C, 0x28 });
@@ -180,8 +202,84 @@ public sealed class FileModuleHandlersTests
         var delete = new DeleteFileHandler(store);
         var deleteRequest = Request(directory);
         Assert.False((await delete.ValidateAsync(deleteRequest, CancellationToken.None)).Success);
-        await Assert.ThrowsAsync<FileNotFoundException>(() => delete.ExecuteAsync(deleteRequest, CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => delete.ExecuteAsync(deleteRequest, CancellationToken.None));
         Assert.True(Directory.Exists(directory));
+    }
+
+    [Fact]
+    public async Task ExecutionRequiresSuccessfulValidation()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var store = CreateStore(data, root);
+        var path = Path.Combine(root, "arquivo.txt");
+        File.WriteAllText(path, "conteúdo");
+        var read = new ReadFileHandler(store);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            read.ExecuteAsync(Request(path), CancellationToken.None));
+        Assert.Equal("conteúdo", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task ReadRejectsFileRecreatedAfterValidation()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var store = CreateStore(data, root);
+        var path = Path.Combine(root, "arquivo.txt");
+        File.WriteAllText(path, "original");
+        var read = new ReadFileHandler(store);
+        var request = Request(path);
+        Assert.True((await read.ValidateAsync(request, CancellationToken.None)).Success);
+
+        File.Delete(path);
+        File.WriteAllText(path, "substituto-maior");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => read.ExecuteAsync(request, CancellationToken.None));
+        Assert.Equal("substituto-maior", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task WriteRejectsFileCreatedAfterValidation()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var store = CreateStore(data, root);
+        var path = Path.Combine(root, "novo.txt");
+        var write = new WriteFileHandler(store);
+        var request = Request(path, "aprovado");
+        Assert.True((await write.ValidateAsync(request, CancellationToken.None)).Success);
+
+        File.WriteAllText(path, "externo");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => write.ExecuteAsync(request, CancellationToken.None));
+        Assert.Equal("externo", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task DeleteRejectsFileRecreatedAfterValidation()
+    {
+        using var temporary = new TemporaryDirectory();
+        var data = temporary.CreateDirectory("data");
+        var root = temporary.CreateDirectory("root");
+        var store = CreateStore(data, root);
+        var path = Path.Combine(root, "arquivo.txt");
+        File.WriteAllText(path, "original");
+        var delete = new DeleteFileHandler(store);
+        var request = Request(path);
+        Assert.True((await delete.ValidateAsync(request, CancellationToken.None)).Success);
+
+        File.Delete(path);
+        File.WriteAllText(path, "substituto");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => delete.ExecuteAsync(request, CancellationToken.None));
+        Assert.Equal("substituto", File.ReadAllText(path));
     }
 
     private static FileRootStore CreateStore(string data, string root)

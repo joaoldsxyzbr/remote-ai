@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using RemoteAi.Core;
@@ -7,6 +8,7 @@ namespace RemoteAi.Windows;
 internal abstract class FileHandlerBase : IModuleHandler
 {
     private readonly FileRootStore _store;
+    private readonly ConditionalWeakTable<ModuleRequest, ValidatedFile> _validatedFiles = new();
 
     protected FileHandlerBase(FileRootStore store)
     {
@@ -17,9 +19,43 @@ internal abstract class FileHandlerBase : IModuleHandler
     public abstract Task<ModuleValidationResult> ValidateAsync(ModuleRequest request, CancellationToken cancellationToken);
     public abstract Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken);
 
+    protected IReadOnlyList<string> Roots => _store.Roots;
+
     protected string Resolve(string path, bool allowRoot = false)
     {
-        return FilePathGuard.Resolve(path, _store.Roots, allowRoot);
+        return FilePathGuard.Resolve(path, Roots, allowRoot);
+    }
+
+    protected void RememberFile(
+        ModuleRequest request,
+        string path,
+        bool allowRoot = false,
+        bool allowMissing = false)
+    {
+        _validatedFiles.Remove(request);
+        var validated = FileHandleGuard.Capture(path, Roots, allowRoot, allowMissing);
+        _validatedFiles.Add(request, validated);
+    }
+
+    protected OpenedFile OpenFile(
+        ModuleRequest request,
+        string path,
+        FileHandleKind kind,
+        bool allowRoot = false)
+    {
+        try
+        {
+            var fullPath = Resolve(path, allowRoot);
+            if (!_validatedFiles.TryGetValue(request, out var expected))
+            {
+                throw new UnauthorizedAccessException("O arquivo não foi validado para esta requisição.");
+            }
+            return FileHandleGuard.Open(fullPath, Roots, kind, expected, allowRoot);
+        }
+        finally
+        {
+            _validatedFiles.Remove(request);
+        }
     }
 
     protected static string Argument(ModuleRequest request, int index, int expectedCount)
@@ -78,6 +114,7 @@ internal sealed class ListDirectoryHandler : FileHandlerBase
                 throw new DirectoryNotFoundException("O diretório não existe.");
             }
 
+            RememberFile(request, fullPath, true);
             return Task.FromResult(Success(request, Operation, fullPath, [], fullPath, false));
         }
         catch (Exception exception) when (IsFileError(exception))
@@ -88,7 +125,8 @@ internal sealed class ListDirectoryHandler : FileHandlerBase
 
     public override Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
-        var fullPath = Resolve(Argument(request, 0, 1), true);
+        using var opened = OpenFile(request, Argument(request, 0, 1), FileHandleKind.Directory, true);
+        var fullPath = opened.FullPath;
         var entries = Directory.EnumerateFileSystemEntries(fullPath)
             .Where(entry => !FilePathGuard.IsSensitivePath(entry) && !FilePathGuard.IsReparsePoint(entry))
             .Take(201)
@@ -104,6 +142,7 @@ internal sealed class ListDirectoryHandler : FileHandlerBase
                 lastWriteTimeUtc = isDirectory ? Directory.GetLastWriteTimeUtc(entry) : File.GetLastWriteTimeUtc(entry)
             };
         }).ToArray();
+        opened.ValidateCurrent(Roots, true);
         return Task.FromResult(new ModuleExecutionResult("Diretório listado.", new
         {
             path = fullPath,
@@ -135,6 +174,7 @@ internal sealed class ReadFileHandler : FileHandlerBase
                 throw new InvalidDataException("O limite de leitura é de 1 MiB.");
             }
 
+            RememberFile(request, fullPath);
             return Task.FromResult(Success(
                 request,
                 Operation,
@@ -151,33 +191,21 @@ internal sealed class ReadFileHandler : FileHandlerBase
 
     public override async Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
-        var fullPath = Resolve(Argument(request, 0, 1));
-        var info = new FileInfo(fullPath);
-        if (!info.Exists || info.Length > MaximumBytes)
-        {
-            throw new InvalidDataException("Arquivo inexistente ou acima do limite de 1 MiB.");
-        }
-
-        var bytes = await ReadLimitedAsync(fullPath, cancellationToken);
+        using var opened = OpenFile(request, Argument(request, 0, 1), FileHandleKind.Read);
+        var bytes = await ReadLimitedAsync(opened, cancellationToken);
+        opened.ValidateCurrent(Roots);
         var content = new UTF8Encoding(false, true).GetString(bytes);
         return new ModuleExecutionResult("Arquivo lido.", new
         {
-            path = fullPath,
+            path = opened.FullPath,
             sizeBytes = bytes.Length,
             content
         });
     }
 
-    private static async Task<byte[]> ReadLimitedAsync(string path, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadLimitedAsync(OpenedFile opened, CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            4096,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (stream.Length > MaximumBytes)
+        if (RandomAccess.GetLength(opened.Handle) > MaximumBytes)
         {
             throw new InvalidDataException("O limite de leitura é de 1 MiB.");
         }
@@ -186,7 +214,11 @@ internal sealed class ReadFileHandler : FileHandlerBase
         var total = 0;
         while (total < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), cancellationToken);
+            var read = await RandomAccess.ReadAsync(
+                opened.Handle,
+                buffer.AsMemory(total, buffer.Length - total),
+                total,
+                cancellationToken);
             if (read == 0)
             {
                 break;
@@ -233,6 +265,7 @@ internal sealed class WriteFileHandler : FileHandlerBase
                 throw new InvalidDataException("O destino é um diretório.");
             }
 
+            RememberFile(request, fullPath, allowMissing: true);
             return Task.FromResult(Success(
                 request,
                 Operation,
@@ -249,16 +282,19 @@ internal sealed class WriteFileHandler : FileHandlerBase
 
     public override async Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
-        var fullPath = Resolve(Argument(request, 0, 2));
         var content = Argument(request, 1, 2);
         var byteCount = StrictUtf8.GetByteCount(content);
-        if (byteCount > MaximumBytes || !Directory.Exists(Path.GetDirectoryName(fullPath)) || Directory.Exists(fullPath))
+        if (byteCount > MaximumBytes)
         {
-            throw new InvalidDataException("Destino ou conteúdo inválido.");
+            throw new InvalidDataException("O limite de escrita é de 1 MiB.");
         }
 
-        await File.WriteAllTextAsync(fullPath, content, StrictUtf8, cancellationToken);
-        return new ModuleExecutionResult("Arquivo gravado.", new { path = fullPath, sizeBytes = byteCount });
+        using var opened = OpenFile(request, Argument(request, 0, 2), FileHandleKind.Write);
+        var bytes = StrictUtf8.GetBytes(content);
+        RandomAccess.SetLength(opened.Handle, 0);
+        await RandomAccess.WriteAsync(opened.Handle, bytes, 0, cancellationToken);
+        opened.ValidateCurrent(Roots);
+        return new ModuleExecutionResult("Arquivo gravado.", new { path = opened.FullPath, sizeBytes = byteCount });
     }
 }
 
@@ -278,6 +314,7 @@ internal sealed class DeleteFileHandler : FileHandlerBase
                 throw new FileNotFoundException("O arquivo não existe.", fullPath);
             }
 
+            RememberFile(request, fullPath);
             return Task.FromResult(Success(
                 request,
                 Operation,
@@ -294,13 +331,9 @@ internal sealed class DeleteFileHandler : FileHandlerBase
 
     public override Task<ModuleExecutionResult> ExecuteAsync(ModuleRequest request, CancellationToken cancellationToken)
     {
-        var fullPath = Resolve(Argument(request, 0, 1));
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("O arquivo não existe.", fullPath);
-        }
-
-        File.Delete(fullPath);
-        return Task.FromResult(new ModuleExecutionResult("Arquivo excluído.", new { path = fullPath, deleted = true }));
+        using var opened = OpenFile(request, Argument(request, 0, 1), FileHandleKind.Delete);
+        opened.ValidateCurrent(Roots);
+        opened.DeleteOnClose();
+        return Task.FromResult(new ModuleExecutionResult("Arquivo excluído.", new { path = opened.FullPath, deleted = true }));
     }
 }

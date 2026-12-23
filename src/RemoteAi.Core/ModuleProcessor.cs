@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace RemoteAi.Core;
 
 public sealed class ModuleProcessor
@@ -8,13 +6,14 @@ public sealed class ModuleProcessor
     private readonly IApprovalService _approval;
     private readonly IAuditLog _audit;
     private readonly TimeSpan _approvalTimeout;
-    private readonly ConcurrentDictionary<string, Lazy<Task<CommandResult>>> _requests = new(StringComparer.Ordinal);
+    private readonly RequestCache<CommandResult> _cache;
 
     public ModuleProcessor(
         IEnumerable<IModuleHandler> handlers,
         IApprovalService approval,
         IAuditLog audit,
-        TimeSpan approvalTimeout)
+        TimeSpan approvalTimeout,
+        RequestCache<CommandResult>? cache = null)
     {
         if (approvalTimeout <= TimeSpan.Zero)
         {
@@ -25,6 +24,7 @@ public sealed class ModuleProcessor
         _approval = approval;
         _audit = audit;
         _approvalTimeout = approvalTimeout;
+        _cache = cache ?? new RequestCache<CommandResult>();
     }
 
     public IReadOnlyList<string> Operations => _handlers.Keys.OrderBy(operation => operation, StringComparer.Ordinal).ToArray();
@@ -37,12 +37,15 @@ public sealed class ModuleProcessor
     public Task<CommandResult> ProcessAsync(ModuleRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var lazy = _requests.GetOrAdd(
+        return _cache.GetOrAdd(
             request.RequestId,
-            _ => new Lazy<Task<CommandResult>>(
-                () => ProcessNewAsync(request, cancellationToken),
-                LazyThreadSafetyMode.ExecutionAndPublication));
-        return lazy.Value;
+            () => ProcessNewAsync(request, cancellationToken))
+            ?? CompleteAsync(
+                request,
+                CommandStatus.Failed,
+                "Limite local de requisições excedido.",
+                "[]",
+                CancellationToken.None);
     }
 
     private async Task<CommandResult> ProcessNewAsync(ModuleRequest request, CancellationToken cancellationToken)

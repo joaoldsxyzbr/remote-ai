@@ -99,6 +99,22 @@ public sealed class ModuleProcessorTests
     }
 
     [Fact]
+    public async Task RejectsNewRequestWhenCacheIsFull()
+    {
+        var cache = new RequestCache<CommandResult>(maxEntries: 1);
+        var processor = CreateProcessor(new FakeHandler(), new FakeApproval(), new FakeAudit(), cache);
+        await processor.ProcessAsync(Request());
+
+        var result = await processor.ProcessAsync(new ModuleRequest(
+            "req-2",
+            "test_operation",
+            Array.Empty<string>()));
+
+        Assert.Equal(CommandStatus.Failed, result.Status);
+        Assert.Contains("Limite", result.Message);
+    }
+
+    [Fact]
     public async Task ReturnsFailureWhenHandlerThrows()
     {
         var handler = new FakeHandler { ExecutionException = new InvalidOperationException("falha") };
@@ -115,9 +131,13 @@ public sealed class ModuleProcessorTests
         return new ModuleRequest("req-1", "test_operation", Array.Empty<string>());
     }
 
-    private static ModuleProcessor CreateProcessor(FakeHandler handler, FakeApproval approval, FakeAudit audit)
+    private static ModuleProcessor CreateProcessor(
+        FakeHandler handler,
+        FakeApproval approval,
+        FakeAudit audit,
+        RequestCache<CommandResult>? cache = null)
     {
-        return new ModuleProcessor(new[] { handler }, approval, audit, TimeSpan.FromMilliseconds(100));
+        return new ModuleProcessor(new[] { handler }, approval, audit, TimeSpan.FromMilliseconds(100), cache);
     }
 
     private sealed class FakeHandler : IModuleHandler

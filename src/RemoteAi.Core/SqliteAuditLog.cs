@@ -6,10 +6,25 @@ public sealed class SqliteAuditLog : IAuditLog, IAsyncDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeSpan _retention;
+    private readonly int _maxEntries;
     private bool _initialized;
 
-    public SqliteAuditLog(string connectionString)
+    public SqliteAuditLog(
+        string connectionString,
+        TimeSpan? retention = null,
+        int maxEntries = 100000)
     {
+        if (maxEntries <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxEntries));
+        }
+        _retention = retention ?? TimeSpan.FromDays(90);
+        if (_retention <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(retention));
+        }
+        _maxEntries = maxEntries;
         _connection = new SqliteConnection(connectionString);
     }
 
@@ -30,8 +45,11 @@ public sealed class SqliteAuditLog : IAuditLog, IAsyncDisposable
                     message TEXT NOT NULL,
                     timestamp_utc TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_audit_entries_timestamp
+                    ON audit_entries(timestamp_utc);
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
+            await CleanupAsync(cancellationToken);
             _initialized = true;
         }
         finally
@@ -62,13 +80,31 @@ public sealed class SqliteAuditLog : IAuditLog, IAsyncDisposable
             command.Parameters.AddWithValue("$argumentsJson", entry.ArgumentsJson);
             command.Parameters.AddWithValue("$decision", entry.Decision);
             command.Parameters.AddWithValue("$message", entry.Message);
-            command.Parameters.AddWithValue("$timestampUtc", entry.TimestampUtc.ToString("O"));
+            command.Parameters.AddWithValue("$timestampUtc", entry.TimestampUtc.ToUniversalTime().ToString("O"));
             await command.ExecuteNonQueryAsync(cancellationToken);
+            await CleanupAsync(cancellationToken);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task CleanupAsync(CancellationToken cancellationToken)
+    {
+        await using var command = _connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM audit_entries
+            WHERE timestamp_utc < $cutoff
+               OR id NOT IN (
+                   SELECT id FROM audit_entries
+                   ORDER BY id DESC
+                   LIMIT $maxEntries
+               );
+            """;
+        command.Parameters.AddWithValue("$cutoff", DateTimeOffset.UtcNow.Subtract(_retention).ToString("O"));
+        command.Parameters.AddWithValue("$maxEntries", _maxEntries);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace RemoteAi.Core;
@@ -10,14 +9,15 @@ public sealed class CommandProcessor
     private readonly IAppExecutor _executor;
     private readonly IAuditLog _audit;
     private readonly TimeSpan _approvalTimeout;
-    private readonly ConcurrentDictionary<string, Lazy<Task<CommandResult>>> _requests = new(StringComparer.Ordinal);
+    private readonly RequestCache<CommandResult> _cache;
 
     public CommandProcessor(
         CommandValidator validator,
         IApprovalService approval,
         IAppExecutor executor,
         IAuditLog audit,
-        TimeSpan approvalTimeout)
+        TimeSpan approvalTimeout,
+        RequestCache<CommandResult>? cache = null)
     {
         if (approvalTimeout <= TimeSpan.Zero)
         {
@@ -29,17 +29,20 @@ public sealed class CommandProcessor
         _executor = executor;
         _audit = audit;
         _approvalTimeout = approvalTimeout;
+        _cache = cache ?? new RequestCache<CommandResult>();
     }
 
     public Task<CommandResult> ProcessAsync(CommandRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var lazy = _requests.GetOrAdd(
+        return _cache.GetOrAdd(
             request.RequestId,
-            _ => new Lazy<Task<CommandResult>>(
-                () => ProcessNewAsync(request, cancellationToken),
-                LazyThreadSafetyMode.ExecutionAndPublication));
-        return lazy.Value;
+            () => ProcessNewAsync(request, cancellationToken))
+            ?? CompleteAsync(
+                request,
+                CommandStatus.Failed,
+                "Limite local de requisições excedido.",
+                CancellationToken.None);
     }
 
     private async Task<CommandResult> ProcessNewAsync(CommandRequest request, CancellationToken cancellationToken)

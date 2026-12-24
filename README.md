@@ -45,7 +45,7 @@ Consulte [Arquitetura](docs/architecture.md), [Segurança](docs/security.md), [C
 
 ## Estado
 
-Versão 0.2.0 em revisão, com bandeja colorida por status, painel ao vivo, reconfiguração, gerenciamento de pastas e aprovação com timeout. O deploy na Cloudflare, o merge e o aceite em um PC real exigem autorização explícita.
+Versão 0.2.0 em **L1 — candidato endurecido**, com Q01–Q11 implementados e validados automaticamente. A promoção a L2 depende do aceite Q12 em um PC real e no Vibe Work. O deploy na Cloudflare, o merge e a proteção da `main` exigem autorização explícita.
 
 ## Licença
 

@@ -10,7 +10,7 @@ Transformar o Remote AI 0.2 em um candidato confiável para uso pessoal, com con
 - **L1 — candidato endurecido:** todos os controles Q01–Q11 estão implementados e validados automaticamente.
 - **L2 — pronto para uso pessoal:** L1 completo e Q12 aceito pelo usuário em seu Windows e Vibe Work.
 
-A versão atual está em L0. CI verde, isoladamente, não promove o produto para L1 ou L2.
+A versão atual está em **L1 — candidato endurecido**. A promoção foi validada no commit de código `a33e7da8b055bdf7c11e4a3cd58ee557fdc307ff` pelo [CI do PR 51401685662](https://github.com/joaoldsxyzbr/remote-ai/actions/runs/51401685662), incluindo `dependency-review`, e pelo [CodeQL 51401685629](https://github.com/joaoldsxyzbr/remote-ai/actions/runs/51401685629). **L2 permanece bloqueado até Q12**; CI verde, isoladamente, não substitui o aceite do usuário.
 
 ## Critérios de pronto
 

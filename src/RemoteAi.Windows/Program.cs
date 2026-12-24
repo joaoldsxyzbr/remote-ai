@@ -37,7 +37,7 @@ internal static class Program
             var credential = credentialStore.Load();
             if (credential is null)
             {
-                using var form = new AgentConfigForm();
+                using var form = new SetupWizardForm();
                 if (form.ShowDialog() != DialogResult.OK || form.Credential is null)
                 {
                     return;

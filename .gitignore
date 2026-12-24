@@ -16,6 +16,9 @@ coverage/
 .dev.vars.*
 wrangler.toml
 
+# Pacotes
+artifacts/
+
 # Logs e dados locais
 *.log
 *.db

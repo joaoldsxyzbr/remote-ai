@@ -23,6 +23,7 @@ As pastas de arquivos começam vazias. Não há shell arbitrário, acesso fora d
 
 - Nenhuma porta de entrada no Windows; somente conexão `wss://` de saída.
 - Tokens separados para o cliente MCP e para cada dispositivo, com somente hashes SHA-256 no Worker.
+- Assistente na primeira execução e no menu da bandeja para validar o Worker, gerar credenciais e testar a conexão sem digitar ID ou token do PC.
 - Allowlist, roots e caminhos validados no PC, não apenas no Worker.
 - Proteção contra traversal, UNC, alternate data streams, reparse points e arquivos sensíveis.
 - Abertura de aplicativos, leitura/escrita/exclusão de arquivos e encerramento de processos exigem aprovação local.

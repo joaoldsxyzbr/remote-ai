@@ -65,6 +65,7 @@ O Worker é necessário para o roteamento, mas não é um cofre de ponta a ponta
 | T10 | Dependência vulnerável ou artefato adulterado | Lockfiles, Dependabot, varreduras, versão e SHA-256 | Comprometimento de supply chain não detectado |
 | T11 | Vazamento por logs, erros ou auditoria | Não registrar tokens/conteúdo, sanitizar erros e documentar retenção | Caminhos e metadados ficam na auditoria local |
 | T12 | Usuário aprova uma ação enganosa | Mostrar operação, alvo e consequência; foco em Negar; timeout | Engenharia social contra o usuário local |
+| T13 | Token MCP gerado pelo assistente seja recuperado no PC | Geração local, exibição única, ausência de persistência e limpeza dos campos ao fechar; orientar limpeza da área de transferência | Comprometimento do perfil local ou cópia retida pelo usuário/clipboard |
 
 ## Limites de recursos alvo
 

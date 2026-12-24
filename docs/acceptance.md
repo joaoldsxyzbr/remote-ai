@@ -25,13 +25,15 @@ Esta etapa publica infraestrutura e deve ser feita ou explicitamente autorizada 
 
 ## 3. Configurar o aplicativo
 
-1. Na primeira execução, informe a URL `wss://<worker>.<conta>.workers.dev/agent`, o ID do dispositivo e o token do PC.
-2. Confira o ícone âmbar durante a conexão e verde quando o status for `Conectado`.
-3. Abra **Status** e verifique dispositivo, Worker, aplicativo allowlistado, roots e pasta local.
-4. Confira que **Gerenciar pastas** começa vazio e que todas as operações de arquivo são negadas.
-5. Adicione somente uma pasta específica de teste. O agente deve reconectar e anunciar a nova root.
-6. Use **Configurar** para testar a troca de credenciais. Deixar o token em branco mantém o token atual.
-7. Confira que o ícone fica vermelho em `Desconectado` e âmbar durante tentativas de reconexão.
+1. Na primeira execução, o **Assistente de conexão** deve abrir automaticamente. Informe somente `https://<worker>.<conta>.workers.dev` e clique em **1. Testar Worker**.
+2. Clique em **2. Gerar acesso** e copie os dois JSONs para os segredos da Cloudflare. Conferir que os JSONs contêm somente hashes, nunca os tokens originais.
+3. Copie a URL `/mcp` e o token MCP para o Vibe Work. O token MCP não deve ser persistido pelo aplicativo; o token do PC deve ser cifrado com DPAPI somente após **Concluir**.
+4. Clique em **3. Testar conexão** e depois em **Concluir**. Confira o ícone âmbar durante a conexão e verde quando o status for `Conectado`.
+5. Abra **Status** e verifique dispositivo, Worker, aplicativo allowlistado, roots e pasta local.
+6. Confira que **Gerenciar pastas** começa vazio e que todas as operações de arquivo são negadas.
+7. Adicione somente uma pasta específica de teste. O agente deve reconectar e anunciar a nova root.
+8. Use **Configurar** para testar a troca manual de credenciais. Deixar o token em branco mantém o token atual. O menu **Assistente de conexão** deve permitir gerar e validar uma nova credencial.
+9. Confira que o ícone fica vermelho em `Desconectado` e âmbar durante tentativas de reconexão.
 
 ## 4. Configurar o Vibe Work
 

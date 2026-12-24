@@ -40,6 +40,8 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
 
         var statusItem = _menu.Items.Add("Status");
         statusItem.Click += (_, _) => ShowStatus();
+        var assistantItem = _menu.Items.Add("Assistente de conexão");
+        assistantItem.Click += (_, _) => OpenAssistant();
         var configureItem = _menu.Items.Add("Configurar");
         configureItem.Click += (_, _) => Configure();
         var exitItem = _menu.Items.Add("Sair");
@@ -108,15 +110,26 @@ internal sealed class RemoteAiTrayContext : ApplicationContext
         form.ShowDialog();
     }
 
+    private void OpenAssistant()
+    {
+        using var form = new SetupWizardForm();
+        if (form.ShowDialog() == DialogResult.OK && form.Credential is not null)
+        {
+            ApplyCredential(form.Credential);
+        }
+    }
+
     private void Configure()
     {
         using var form = new AgentConfigForm(_credential);
-        if (form.ShowDialog() != DialogResult.OK || form.Credential is null)
+        if (form.ShowDialog() == DialogResult.OK && form.Credential is not null)
         {
-            return;
+            ApplyCredential(form.Credential);
         }
+    }
 
-        var credential = form.Credential;
+    private void ApplyCredential(AgentCredential credential)
+    {
         _credentialStore.Save(credential);
         _credential = credential;
         ReconnectAgent();

@@ -12,6 +12,9 @@ O Worker é uma ponte confiável para o protocolo e visualiza comandos, metadado
 - O token do Vibe Work e o token de cada PC são diferentes.
 - O Worker armazena somente hashes SHA-256 dos tokens em segredos da Cloudflare.
 - O token do PC é cifrado com DPAPI `CurrentUser` no perfil do usuário Windows.
+- O assistente gera ID e tokens distintos localmente com `RandomNumberGenerator`; o token MCP é apresentado uma única vez e não é persistido no PC.
+- Os JSONs criados pelo assistente contêm somente hashes SHA-256. Copiar valores exige ação explícita do usuário, que deve limpar a área de transferência após colar.
+- O teste do assistente valida `/health` com resposta limitada a 4 KiB e abre/fecha o WebSocket sem enviar `hello`, comandos ou alterar capacidades.
 - Tokens são enviados em headers, nunca na URL.
 - A presença exige WebSocket e heartbeat nos últimos 45 segundos.
 - O header autenticado, o socket e `hello.deviceId` são vinculados; comandos fora das capacidades anunciadas são rejeitados no Worker e no Windows.

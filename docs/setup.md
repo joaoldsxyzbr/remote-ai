@@ -8,7 +8,24 @@
 - Conta Cloudflare com Workers e Durable Objects disponíveis.
 - Vibe Work com permissão de administrador para adicionar um connector MCP personalizado.
 
-## 1. Gerar tokens
+## Configuração guiada (recomendada)
+
+O assistente não publica o Worker nem altera segredos na Cloudflare automaticamente. Você mantém o controle dessas duas operações e o aplicativo apenas gera e valida a configuração local.
+
+1. Publique o Worker com a branch que contém `worker/wrangler.jsonc` e `worker/package-lock.json`. No Workers Builds, use **Root directory `worker`**, **Build command `npx --yes npm@12.2.3 ci`** e **Deploy command `npx wrangler deploy`**.
+2. Execute `RemoteAi.Windows.exe`. Na primeira execução, o **Assistente de conexão** abre automaticamente. Depois, ele também fica disponível no menu da bandeja como **Assistente de conexão**; **Configurar** mantém o fluxo manual.
+3. Informe somente a URL base, como `https://remote-ai.conta.workers.dev`, e clique em **1. Testar Worker**. O assistente valida `/health` e só libera a etapa seguinte se a resposta for `{"ok":true,"service":"remote-ai"}`.
+4. Clique em **2. Gerar acesso**. O aplicativo cria localmente um ID e tokens MCP/PC distintos. Copie `MCP_TOKENS_JSON` e `DEVICE_TOKENS_JSON` para **Workers & Pages → `remote-ai` → Settings → Variables and Secrets**, como segredos do tipo **Secret**.
+5. Copie a URL `/mcp` e o token MCP para o Custom MCP Connector do Vibe Work. O token MCP aparece somente nesta tela e não é salvo no PC. O token do PC não precisa ser copiado: somente ele será cifrado com DPAPI ao concluir.
+6. Depois de salvar os segredos e configurar o Vibe Work, volte ao assistente e clique em **3. Testar conexão**. O teste abre um WebSocket autenticado e o fecha sem enviar `hello`, comandos ou alterar capacidades.
+7. Clique em **Concluir**. O token do PC é salvo com DPAPI e o agente inicia. O ícone deve ficar verde em **Conectado**.
+8. Em **Status → Gerenciar pastas**, libere somente uma pasta específica com arquivos sintéticos. As roots continuam vazias por padrão e as aprovações locais continuam obrigatórias.
+
+Ao copiar tokens, faça isso somente no seu PC e limpe a área de transferência depois de colar. Não envie tokens, hashes reais ou capturas dessas telas para outras pessoas.
+
+## Configuração manual (alternativa)
+
+### 1. Gerar tokens
 
 Gere valores aleatórios distintos para o cliente MCP e para cada PC. Não reutilize senhas nem envie os valores por chat. Em PowerShell 7:
 
@@ -22,7 +39,7 @@ $hash = [Convert]::ToHexString(
 
 Guarde o token no gerenciador de segredos adequado. O hash é o valor colocado na configuração do Worker.
 
-## 2. Configurar segredos do Worker
+### 2. Configurar segredos do Worker
 
 No diretório `worker`, configure os segredos com `npx wrangler secret put`:
 
@@ -41,7 +58,7 @@ Formatos, com valores apenas ilustrativos:
 
 Não commite `.dev.vars` nem os valores reais.
 
-## 3. Publicar o Worker
+### 3. Publicar o Worker
 
 A publicação é uma operação separada e deve ser autorizada explicitamente:
 
@@ -55,7 +72,7 @@ npx wrangler deploy
 
 A URL pública terá o formato `https://<worker>.<conta>.workers.dev`.
 
-## 4. Configurar o Windows
+### 4. Configurar o Windows
 
 Use o artefato `remote-ai-win-x64` publicado pelo CI ou compile localmente:
 
@@ -78,7 +95,7 @@ O aplicativo cria `%LOCALAPPDATA%\RemoteAi\apps.json` com o Bloco de Notas allow
 
 As operações de arquivo começam bloqueadas. Abra **Status → Gerenciar pastas** para adicionar pastas específicas de teste em `files.json`; o limite é de 20 roots. Cada alteração reconecta o agente para atualizar as capacidades anunciadas ao Worker. Não libere a raiz da unidade, pastas do Windows, `Program Files`, `ProgramData`, a pasta de dados do Remote AI, UNC ou reparse points.
 
-## 5. Configurar o Vibe Work
+### 5. Configurar o Vibe Work
 
 Adicione um Custom MCP Connector com:
 

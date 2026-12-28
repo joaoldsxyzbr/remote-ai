@@ -1,0 +1,39 @@
+name: Gerar lockfiles NuGet
+
+on:
+  push:
+    paths:
+      - '.github/workflows/regenerate-lockfiles.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: regenerate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Gerar lockfiles regulares
+        run: dotnet restore remote-ai.sln --force-evaluate -p:RestoreLockedMode=false
+      - name: Gerar lockfiles de publicação
+        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=false -p:RestoreForceEvaluate=true --output artifacts/gerados
+      - name: Validar lockfiles regulares
+        run: dotnet restore remote-ai.sln --locked-mode
+      - name: Validar lockfiles de publicação
+        run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=true --output artifacts/validados
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: lockfiles-gerados
+          path: |
+            src/RemoteAi.Core/packages.lock.json
+            src/RemoteAi.Core/packages.publish.lock.json
+            src/RemoteAi.Windows/packages.lock.json
+            src/RemoteAi.Windows/packages.publish.lock.json
+            tests/RemoteAi.Core.Tests/packages.lock.json
+            tests/RemoteAi.Windows.Tests/packages.lock.json
+            tests/RemoteAi.AgentHarness/packages.lock.json
+          if-no-files-found: error

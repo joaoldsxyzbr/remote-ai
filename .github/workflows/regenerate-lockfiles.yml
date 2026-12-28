@@ -25,15 +25,20 @@ jobs:
         run: dotnet restore remote-ai.sln --locked-mode
       - name: Validar lockfiles de publicação
         run: dotnet publish src/RemoteAi.Windows/RemoteAi.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:NuGetLockFilePath=packages.publish.lock.json -p:RestoreLockedMode=true --output artifacts/validados
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: lockfiles-gerados
-          path: |
-            src/RemoteAi.Core/packages.lock.json
-            src/RemoteAi.Core/packages.publish.lock.json
-            src/RemoteAi.Windows/packages.lock.json
-            src/RemoteAi.Windows/packages.publish.lock.json
-            tests/RemoteAi.Core.Tests/packages.lock.json
-            tests/RemoteAi.Windows.Tests/packages.lock.json
-            tests/RemoteAi.AgentHarness/packages.lock.json
-          if-no-files-found: error
+      - name: Registrar lockfiles gerados
+        shell: pwsh
+        run: |
+          $files = @(
+            'src/RemoteAi.Core/packages.lock.json',
+            'src/RemoteAi.Core/packages.publish.lock.json',
+            'src/RemoteAi.Windows/packages.lock.json',
+            'src/RemoteAi.Windows/packages.publish.lock.json',
+            'tests/RemoteAi.Core.Tests/packages.lock.json',
+            'tests/RemoteAi.Windows.Tests/packages.lock.json',
+            'tests/RemoteAi.AgentHarness/packages.lock.json'
+          )
+          foreach ($file in $files) {
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            $encoded = [System.Convert]::ToBase64String($bytes)
+            Write-Output ("HUBLOCKFILE|{0}|{1}" -f $file, $encoded)
+          }
